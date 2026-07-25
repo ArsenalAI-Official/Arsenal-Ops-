@@ -21,6 +21,7 @@ import sys
 
 from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 sys.path.append("..")
@@ -46,6 +47,10 @@ class CalendarStatusResponse(BaseModel):
     not_configured result rather than doing work. Counts are derived live —
     there's no persisted last-sync row (v1), so last-run detail rides on the
     sync response / email instead.
+
+    `event_count` is DISTINCT meetings in the current week, deduped across
+    attendees by google_event_id — NOT per-developer rows (a shared meeting
+    lands on every attendee's calendar with the same id).
     """
 
     configured: bool
@@ -97,11 +102,16 @@ def calendar_status(
 ):
     """Report whether the calendar integration is configured + a live snapshot."""
     week_start, week_end = week_boundaries()
+    # Count DISTINCT meetings, not rows. A shared meeting appears once per
+    # attending developer (the same google_event_id lands on each attendee's
+    # calendar), so a plain row count inflates an all-hands into N — e.g. 43
+    # rows locally are only 30 distinct meetings. DISTINCT google_event_id is
+    # the honest "meetings this week" number.
     event_count = (
-        db.query(CalendarEvent)
+        db.query(func.count(func.distinct(CalendarEvent.google_event_id)))
         .filter(CalendarEvent.start_at >= week_start, CalendarEvent.start_at <= week_end)
-        .count()
-    )
+        .scalar()
+    ) or 0
     return CalendarStatusResponse(
         configured=google_calendar_service.is_configured(),
         sync_in_progress=is_sync_in_progress(),

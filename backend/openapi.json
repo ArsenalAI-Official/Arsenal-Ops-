@@ -326,7 +326,7 @@
         "type": "object"
       },
       "CalendarStatusResponse": {
-        "description": "Health snapshot for the Google Calendar card.\n\n`configured` mirrors `google_calendar_service.is_configured()`; when it's\nFalse the UI disables \"Sync now\" and the sync endpoint 200s with a\nnot_configured result rather than doing work. Counts are derived live \u2014\nthere's no persisted last-sync row (v1), so last-run detail rides on the\nsync response / email instead.",
+        "description": "Health snapshot for the Google Calendar card.\n\n`configured` mirrors `google_calendar_service.is_configured()`; when it's\nFalse the UI disables \"Sync now\" and the sync endpoint 200s with a\nnot_configured result rather than doing work. Counts are derived live \u2014\nthere's no persisted last-sync row (v1), so last-run detail rides on the\nsync response / email instead.\n\n`event_count` is DISTINCT meetings in the current week, deduped across\nattendees by google_event_id \u2014 NOT per-developer rows (a shared meeting\nlands on every attendee's calendar with the same id).",
         "properties": {
           "configured": {
             "title": "Configured",

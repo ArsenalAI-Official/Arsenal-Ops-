@@ -213,6 +213,10 @@ export type BurndownPoint = {
  * not_configured result rather than doing work. Counts are derived live —
  * there's no persisted last-sync row (v1), so last-run detail rides on the
  * sync response / email instead.
+ *
+ * `event_count` is DISTINCT meetings in the current week, deduped across
+ * attendees by google_event_id — NOT per-developer rows (a shared meeting
+ * lands on every attendee's calendar with the same id).
  */
 export type CalendarStatusResponse = {
   /**
