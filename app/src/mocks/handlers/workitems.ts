@@ -37,6 +37,43 @@ export const workItemHandlers = [
   ),
 
   // ── per-item specific verbs (before /workitems/:id) ──
+  // Linked GitHub PRs for the ticket panel's GitHub tab. Defaults to one open
+  // and one merged PR so a test can assert both state renderings without a
+  // per-test override; use server.use(...) for the empty state.
+  http.get(`${API_BASE}/workitems/:id/github`, () =>
+    HttpResponse.json([
+      {
+        id: 1,
+        repo_full_name: 'ArsenalAI-Official/Arsenal-Ops-',
+        pr_number: 42,
+        title: 'Add the thing',
+        html_url: 'https://github.com/ArsenalAI-Official/Arsenal-Ops-/pull/42',
+        state: 'open',
+        draft: false,
+        author_login: 'octodev',
+        author_developer_id: 1,
+        head_ref: 'feature/TP-1-add-the-thing',
+        base_ref: 'main',
+        merged_at: null,
+        closed_at: null,
+      },
+      {
+        id: 2,
+        repo_full_name: 'ArsenalAI-Official/Arsenal-Ops-',
+        pr_number: 41,
+        title: 'Groundwork for the thing',
+        html_url: 'https://github.com/ArsenalAI-Official/Arsenal-Ops-/pull/41',
+        state: 'merged',
+        draft: false,
+        author_login: 'stranger',
+        author_developer_id: null,
+        head_ref: 'feature/TP-1-groundwork',
+        base_ref: 'main',
+        merged_at: '2026-07-20T12:00:00',
+        closed_at: '2026-07-20T12:00:00',
+      },
+    ]),
+  ),
   http.put(`${API_BASE}/workitems/:id/move-sprint`, () => HttpResponse.json({})),
   http.post(`${API_BASE}/workitems/:id/log-hours`, () =>
     HttpResponse.json({ logged_hours: 2, remaining_hours: 0 }),

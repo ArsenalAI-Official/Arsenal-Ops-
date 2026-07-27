@@ -1,30 +1,79 @@
 """
 GitHub Service - Handles GitHub API operations for repository invitations
+
+Credentials arrive one of three ways, in descending order of preference:
+
+1. ``token_provider`` — a zero-arg callable returning a bearer token. This is
+   how GitHub App auth is wired in: ``github_app_auth.token_provider(id)``
+   returns a callable that re-mints the 1-hour installation token as needed,
+   so a long-lived service instance keeps working past token expiry.
+2. ``token`` — a static token (per-project PAT). Retained for the legacy
+   ``Project.github_token`` path until PR 5 removes that column.
+3. ``GITHUB_TOKEN`` from the environment, used by the module singleton.
+
+Auth headers are built **per request** rather than once in ``__init__``.
+That is required for (1) to work at all: a provider that refreshes its token
+would otherwise never be consulted again after construction.
 """
 
 import os
+from collections.abc import Callable
 
 import httpx
+
+API_VERSION = "2022-11-28"
 
 
 class GitHubService:
     """Service for interacting with GitHub API"""
 
-    def __init__(self, token: str | None = None):
-        self.token = token or os.getenv("GITHUB_TOKEN")
-        self.api_base = "https://api.github.com"
-        self.headers = (
-            {
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self.token}",
-                "X-GitHub-Api-Version": "2022-11-28",
-            }
-            if self.token
-            else {}
+    def __init__(
+        self,
+        token: str | None = None,
+        token_provider: Callable[[], str] | None = None,
+    ):
+        self._token_provider = token_provider
+        # Only fall back to the ambient env token when neither explicit
+        # credential was supplied; an injected provider must win outright.
+        self.token = (
+            token if token is not None else (None if token_provider else os.getenv("GITHUB_TOKEN"))
         )
+        self.api_base = "https://api.github.com"
+
+    def _current_token(self) -> str | None:
+        """Resolve the bearer token for this call."""
+        if self._token_provider is not None:
+            return self._token_provider()
+        return self.token
+
+    @property
+    def headers(self) -> dict[str, str]:
+        """Auth headers for the current token.
+
+        A property, not an attribute, so each request picks up a rotated
+        installation token. Returns ``{}`` when unconfigured, preserving the
+        prior behaviour where callers gate on ``is_configured()`` first.
+        """
+        token = self._current_token()
+        if not token:
+            return {}
+        return {
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": API_VERSION,
+        }
 
     def is_configured(self) -> bool:
-        """Check if GitHub token is configured"""
+        """Check if a GitHub credential is available"""
+        if self._token_provider is not None:
+            # Resolving the provider can hit the network and raise
+            # GitHubAppError when the App is misconfigured. Callers use this
+            # as a cheap precondition check, so a failure reads as
+            # "not configured" rather than propagating.
+            try:
+                return bool(self._token_provider())
+            except Exception:
+                return False
         return bool(self.token)
 
     def parse_repo_name(self, repo_url: str) -> str | None:

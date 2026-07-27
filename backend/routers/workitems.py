@@ -932,6 +932,66 @@ def get_work_item_activity(
     return [a.to_dict() for a in activities]
 
 
+class GitHubPullRequestResponse(BaseModel):
+    """A pull request linked to this work item.
+
+    `state` is Arsenal's three-value form (open / merged / closed), not
+    GitHub's two — a merged PR and an abandoned one look identical in GitHub's
+    own `state` field and the ticket panel needs to distinguish them.
+    """
+
+    id: int
+    repo_full_name: str
+    pr_number: int
+    title: str | None
+    html_url: str | None
+    state: str
+    draft: bool
+    author_login: str | None
+    author_developer_id: int | None
+    head_ref: str | None
+    base_ref: str | None
+    merged_at: datetime | None
+    closed_at: datetime | None
+
+
+@router.get("/{item_id}/github", response_model=list[GitHubPullRequestResponse])
+def get_work_item_pull_requests(
+    item_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Pull requests linked to a work item — powers the ticket panel's GitHub
+    section.
+
+    Ordered open-first then newest, so the PR a developer still has to land is
+    at the top rather than buried under merged history. Gated by project
+    access, matching the activity feed.
+    """
+    item = db.query(WorkItem).filter(WorkItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Work item not found")
+
+    from routers.projects import require_project_access
+
+    require_project_access(item.project_id, current_user, db)
+
+    from models.github_pull_request import PR_STATE_OPEN, GitHubPullRequest
+
+    prs = (
+        db.query(GitHubPullRequest)
+        .join(GitHubPullRequest.work_items)
+        .filter(WorkItem.id == item_id)
+        .order_by(
+            # Open PRs first, then most recently updated.
+            (GitHubPullRequest.state != PR_STATE_OPEN),
+            GitHubPullRequest.updated_at.desc(),
+        )
+        .all()
+    )
+    return [pr.to_dict() for pr in prs]
+
+
 @router.post("/")
 def create_work_item(
     item: WorkItemCreate,

@@ -25,7 +25,7 @@ from models.developer import Developer, project_developers
 from models.project import Project
 from models.user import User
 from routers.auth import get_current_user, require_capability
-from services.github_service import GitHubService, github_service
+from services.github_service import github_service
 from services.project_keys import derive_prefix_base, normalize_prefix
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
@@ -890,8 +890,12 @@ def send_github_invitations(
 ):
     """
     Send GitHub repository invitations to all project developers.
-    Uses project-specific GitHub token if configured, otherwise uses global GITHUB_TOKEN.
-    (requires auth)
+
+    Credential preference is App installation token > per-project PAT >
+    GITHUB_TOKEN (see services/github_credentials). Every attempt is recorded
+    in `github_invitations` and on the project activity feed, so pressing this
+    twice reports "already invited" rather than silently repeating a request
+    whose outcome was never stored. (requires auth)
     """
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
@@ -907,29 +911,27 @@ def send_github_invitations(
     if not repo_name:
         raise HTTPException(status_code=400, detail="Invalid GitHub repository URL")
 
-    # Use project-specific token or fall back to global token
-    project_github_service = (
-        GitHubService(token=project.github_token) if project.github_token else github_service
-    )
+    from services.github_credentials import resolve_service
+    from services.github_invite import invite_developers
 
-    # Check GitHub configuration
-    if not project_github_service.is_configured():
+    credential = resolve_service(db, repo_name, project.github_token)
+    if not credential.is_configured:
         raise HTTPException(
             status_code=503,
-            detail="GitHub integration not configured. Set GITHUB_TOKEN environment variable or add a project-specific token in Admin.",
+            detail=(
+                "GitHub integration not configured. Install the GitHub App on the "
+                "repository's organization, or set GITHUB_TOKEN."
+            ),
         )
 
-    # Get developers with GitHub usernames
-    developers = db.execute(
-        select(Developer.id, Developer.name, Developer.github_username)
+    developers = (
+        db.query(Developer)
         .join(project_developers, Developer.id == project_developers.c.developer_id)
-        .where(project_developers.c.project_id == project_id)
-    ).all()
+        .filter(project_developers.c.project_id == project_id)
+        .all()
+    )
 
-    # Filter developers with GitHub usernames
-    github_usernames = [d.github_username for d in developers if d.github_username]
-
-    if not github_usernames:
+    if not any(d.github_username for d in developers):
         return {
             "success": False,
             "message": "No developers with GitHub usernames found in this project",
@@ -938,21 +940,24 @@ def send_github_invitations(
             ],
         }
 
-    # Send invitations using project-specific or global service
-    result = project_github_service.send_bulk_invitations(repo_name, github_usernames, role)
+    result = invite_developers(
+        db,
+        project_id=project_id,
+        repo_full_name=repo_name,
+        developers=developers,
+        credential=credential,
+        role=role,
+        actor_user_id=current_user.id,
+    )
 
     return {
-        "success": result["failed"] == 0,
+        **result,
         "project_id": project_id,
         "repo_name": repo_name,
-        "used_project_token": bool(project.github_token),
+        # Kept for backward compatibility with the existing admin UI, which
+        # reads this flag to warn about legacy per-project tokens.
+        "used_project_token": credential.source == "project_token",
         "total_invitations": result["total"],
-        "successful": result["successful"],
-        "failed": result["failed"],
-        "results": result["results"],
-        "developers_without_github": [
-            {"id": d.id, "name": d.name} for d in developers if not d.github_username
-        ],
     }
 
 
@@ -960,7 +965,13 @@ def send_github_invitations(
 def check_github_status(
     project_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
-    """Check GitHub integration status for a project (requires auth)"""
+    """Check GitHub integration status for a project (requires auth).
+
+    `configured` reflects the credential that would actually be used for this
+    project's repo — App installation token, per-project PAT, or GITHUB_TOKEN —
+    rather than only the global env var, which previously reported "not
+    configured" for a project holding a perfectly good token of its own.
+    """
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -974,16 +985,33 @@ def check_github_status(
 
     developers_with_github = [d for d in developers if d.github_username]
 
+    from services.github_credentials import resolve_service
+    from services.github_invite import invitation_summary
+
+    repo_name = project.github_repo_name or (
+        github_service.parse_repo_name(project.github_repo_url) if project.github_repo_url else None
+    )
+    credential = resolve_service(db, repo_name, project.github_token)
+    summary = invitation_summary(db, project_id)
+
     return {
         "has_repo": bool(project.github_repo_url),
         "repo_url": project.github_repo_url,
         "repo_name": project.github_repo_name,
         "developer_count": len(developers_with_github),
-        "sent_count": 0,  # TODO: Track sent invitations in database
-        "configured": github_service.is_configured(),
-        "has_admin_access": github_service.validate_repo_access(project.github_repo_name)
-        if project.github_repo_name
-        else False,
+        "sent_count": summary["total"],
+        "pending_count": summary["pending"],
+        "invitations_by_status": summary["by_status"],
+        "configured": credential.is_configured,
+        "credential_source": credential.source,
+        "uses_app": credential.uses_app,
+        # Only checked when a credential exists — validate_repo_access on an
+        # unconfigured service is a guaranteed False plus a wasted call.
+        "has_admin_access": (
+            credential.service.validate_repo_access(repo_name)
+            if repo_name and credential.is_configured
+            else False
+        ),
     }
 
 

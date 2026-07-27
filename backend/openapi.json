@@ -1350,6 +1350,194 @@
         "title": "GenerateStoriesRequest",
         "type": "object"
       },
+      "GitHubActivityRow": {
+        "description": "One developer's GitHub activity for a window.\n\nThe four counts are reported side by side and never summed into a score:\nthey measure different things and a composite would imply an exchange rate\nbetween authoring and reviewing that does not exist.\n\n`github_linked` is False when the developer has no `github_username`, so the\nUI can show \"not linked\" instead of a misleading row of zeros.",
+        "properties": {
+          "commits": {
+            "title": "Commits",
+            "type": "integer"
+          },
+          "developer_id": {
+            "title": "Developer Id",
+            "type": "integer"
+          },
+          "developer_name": {
+            "title": "Developer Name",
+            "type": "string"
+          },
+          "github_linked": {
+            "title": "Github Linked",
+            "type": "boolean"
+          },
+          "github_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Username"
+          },
+          "prs_merged": {
+            "title": "Prs Merged",
+            "type": "integer"
+          },
+          "prs_opened": {
+            "title": "Prs Opened",
+            "type": "integer"
+          },
+          "reviews_given": {
+            "title": "Reviews Given",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "developer_id",
+          "developer_name",
+          "github_username",
+          "github_linked",
+          "commits",
+          "prs_opened",
+          "prs_merged",
+          "reviews_given"
+        ],
+        "title": "GitHubActivityRow",
+        "type": "object"
+      },
+      "GitHubPullRequestResponse": {
+        "description": "A pull request linked to this work item.\n\n`state` is Arsenal's three-value form (open / merged / closed), not\nGitHub's two \u2014 a merged PR and an abandoned one look identical in GitHub's\nown `state` field and the ticket panel needs to distinguish them.",
+        "properties": {
+          "author_developer_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Developer Id"
+          },
+          "author_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Login"
+          },
+          "base_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Ref"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "head_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Ref"
+          },
+          "html_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "merged_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged At"
+          },
+          "pr_number": {
+            "title": "Pr Number",
+            "type": "integer"
+          },
+          "repo_full_name": {
+            "title": "Repo Full Name",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "repo_full_name",
+          "pr_number",
+          "title",
+          "html_url",
+          "state",
+          "draft",
+          "author_login",
+          "author_developer_id",
+          "head_ref",
+          "base_ref",
+          "merged_at",
+          "closed_at"
+        ],
+        "title": "GitHubPullRequestResponse",
+        "type": "object"
+      },
       "GoalCreate": {
         "properties": {
           "description": {
@@ -5198,6 +5386,30 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "WebhookAck": {
+        "description": "Acknowledgement returned to GitHub.\n\nGitHub ignores the body entirely and only looks at the status code; this\nexists so the response is self-describing when a human replays a delivery\nfrom the App's \"Recent Deliveries\" tab.",
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted",
+          "event",
+          "delivery_id"
+        ],
+        "title": "WebhookAck",
+        "type": "object"
+      },
       "WeeklyTicket": {
         "description": "Compact ticket shape for the Projects \u2192 Reports drill-down.\n\nDesigned to keep the response small: only the fields the table needs to\nrender. Full ticket detail (description, comments, etc.) lives behind the\nproject board.",
         "properties": {
@@ -8874,6 +9086,59 @@
         ]
       }
     },
+    "/api/developers/github-activity": {
+      "get": {
+        "description": "Per-developer GitHub activity for the current capacity week.\n\nWindowed with `capacity_service.week_boundaries` (Saturday 00:00 \u2192 Friday\n23:59 UTC) so these numbers line up with the capacity views rather than\ndisagreeing by a day or two.",
+        "operationId": "list_github_activity_api_developers_github_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "internal_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Internal Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GitHubActivityRow"
+                  },
+                  "title": "Response List Github Activity Api Developers Github Activity Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Github Activity",
+        "tags": [
+          "Developers"
+        ]
+      }
+    },
     "/api/developers/me/capacity": {
       "get": {
         "description": "Weekly capacity for the currently-logged-in developer (cross-project,\nSaturday \u2192 Friday UTC). Same shape as a single row from\n/api/admin/developers/capacity. Returns 404 if the caller isn't an\ninternal employee (no Developer row, or `is_external == True` \u2014 see\n`_get_internal_developer_or_404`). The home card silently hides on\n404 so external contractors never see it.",
@@ -9231,6 +9496,52 @@
           }
         ],
         "summary": "Update Developer",
+        "tags": [
+          "Developers"
+        ]
+      }
+    },
+    "/api/developers/{developer_id}/github-activity": {
+      "get": {
+        "description": "GitHub activity for one developer over the current capacity week.",
+        "operationId": "get_developer_github_activity_api_developers__developer_id__github_activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "developer_id",
+            "required": true,
+            "schema": {
+              "title": "Developer Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Developer Github Activity",
         "tags": [
           "Developers"
         ]
@@ -11235,7 +11546,7 @@
     },
     "/api/projects/{project_id}/github-invite": {
       "post": {
-        "description": "Send GitHub repository invitations to all project developers.\nUses project-specific GitHub token if configured, otherwise uses global GITHUB_TOKEN.\n(requires auth)",
+        "description": "Send GitHub repository invitations to all project developers.\n\nCredential preference is App installation token > per-project PAT >\nGITHUB_TOKEN (see services/github_credentials). Every attempt is recorded\nin `github_invitations` and on the project activity feed, so pressing this\ntwice reports \"already invited\" rather than silently repeating a request\nwhose outcome was never stored. (requires auth)",
         "operationId": "send_github_invitations_api_projects__project_id__github_invite_post",
         "parameters": [
           {
@@ -11291,7 +11602,7 @@
     },
     "/api/projects/{project_id}/github-status": {
       "get": {
-        "description": "Check GitHub integration status for a project (requires auth)",
+        "description": "Check GitHub integration status for a project (requires auth).\n\n`configured` reflects the credential that would actually be used for this\nproject's repo \u2014 App installation token, per-project PAT, or GITHUB_TOKEN \u2014\nrather than only the global env var, which previously reported \"not\nconfigured\" for a project holding a perfectly good token of its own.",
         "operationId": "check_github_status_api_projects__project_id__github_status_get",
         "parameters": [
           {
@@ -12082,6 +12393,28 @@
         "summary": "Rebalance Roadmap Sprints",
         "tags": [
           "Roadmap"
+        ]
+      }
+    },
+    "/api/webhooks/github": {
+      "post": {
+        "description": "Accept a GitHub webhook delivery.\n\nReturns 202 as soon as the signature checks out. Duplicate deliveries also\nreturn 202 \u2014 the dedupe happens in the background task, and telling GitHub\n\"already had it\" would be indistinguishable from success to GitHub anyway.",
+        "operationId": "receive_github_webhook_api_webhooks_github_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Receive Github Webhook",
+        "tags": [
+          "github"
         ]
       }
     },
@@ -13511,6 +13844,58 @@
           }
         ],
         "summary": "Remove Item Dependency",
+        "tags": [
+          "Work Items"
+        ]
+      }
+    },
+    "/api/workitems/{item_id}/github": {
+      "get": {
+        "description": "Pull requests linked to a work item \u2014 powers the ticket panel's GitHub\nsection.\n\nOrdered open-first then newest, so the PR a developer still has to land is\nat the top rather than buried under merged history. Gated by project\naccess, matching the activity feed.",
+        "operationId": "get_work_item_pull_requests_api_workitems__item_id__github_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GitHubPullRequestResponse"
+                  },
+                  "title": "Response Get Work Item Pull Requests Api Workitems  Item Id  Github Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Work Item Pull Requests",
         "tags": [
           "Work Items"
         ]

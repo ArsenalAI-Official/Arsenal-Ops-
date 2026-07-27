@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Pencil } from 'lucide-react';
 import { useState, useRef } from 'react';
 import { toast } from 'sonner';
-import type { ActivityResponse, SprintResponse } from '@/client';
+import type { ActivityResponse, GitHubPullRequestResponse, SprintResponse } from '@/client';
 import type { ProjectDeveloperEntry } from '@/client';
 import CommentThread from '@/components/CommentThread';
 import TicketContributors from '@/components/TicketContributors';
@@ -16,6 +16,7 @@ import { WorkItemCompactHierarchy } from './components/WorkItemCompactHierarchy'
 import { WorkItemFullEditForm } from './components/WorkItemFullEditForm';
 import { WorkItemFullHierarchy } from './components/WorkItemFullHierarchy';
 import { WorkItemPanelHeader } from './components/WorkItemPanelHeader';
+import WorkItemPullRequests from './components/WorkItemPullRequests';
 import { WorkItemSprintActions } from './components/WorkItemSprintActions';
 import { WorkItemViewMode } from './components/WorkItemViewMode';
 import { useWorkItemPanel } from './hooks/useWorkItemPanel';
@@ -76,14 +77,20 @@ const WorkItemPanel = (props: WorkItemPanelProps) => {
   const [showAddSubtaskModal, setShowAddSubtaskModal] = useState(false);
   const [showAddTestCaseModal, setShowAddTestCaseModal] = useState(false);
 
-  // Ticket panel discussion tabs: Comments (default) | Activity. The activity
-  // feed is fetched lazily when its tab is first opened, and refetches on
-  // reopen (staleTime 0) so it reflects edits made in the meantime.
-  const [panelTab, setPanelTab] = useState<'comments' | 'activity'>('comments');
+  // Ticket panel discussion tabs: Comments (default) | Activity | GitHub. The
+  // activity feed and PR list are each fetched lazily when their tab is first
+  // opened, and refetch on reopen (staleTime 0) so they reflect edits — or
+  // merges — that happened in the meantime.
+  const [panelTab, setPanelTab] = useState<'comments' | 'activity' | 'github'>('comments');
   const activityQuery = useQuery({
     queryKey: ['workItem', item.id, 'activity'],
     queryFn: () => apiFetch<ActivityResponse[]>(`/api/workitems/${item.id}/activity`),
     enabled: panelTab === 'activity' && !!item.id,
+  });
+  const pullRequestsQuery = useQuery({
+    queryKey: ['workItem', item.id, 'github'],
+    queryFn: () => apiFetch<GitHubPullRequestResponse[]>(`/api/workitems/${item.id}/github`),
+    enabled: panelTab === 'github' && !!item.id,
   });
 
   // Comment input + @mention state is owned by the shared <CommentThread>.
@@ -277,7 +284,7 @@ const WorkItemPanel = (props: WorkItemPanelProps) => {
   // Discussion block — Comments (human) and Activity (edit/status/transfer
   // history from the ActivityLog) as two tabs. Comments is the default; edits
   // no longer pollute the comment thread (they live in Activity).
-  const tabButton = (tab: 'comments' | 'activity', label: string) => (
+  const tabButton = (tab: 'comments' | 'activity' | 'github', label: string) => (
     <button
       type="button"
       onClick={() => setPanelTab(tab)}
@@ -296,8 +303,14 @@ const WorkItemPanel = (props: WorkItemPanelProps) => {
       <div className="flex items-center gap-5 mb-3">
         {tabButton('comments', 'Comments')}
         {tabButton('activity', 'Activity')}
+        {tabButton('github', 'GitHub')}
       </div>
-      {panelTab === 'comments' ? (
+      {panelTab === 'github' ? (
+        <WorkItemPullRequests
+          pullRequests={pullRequestsQuery.data ?? []}
+          loading={pullRequestsQuery.isLoading}
+        />
+      ) : panelTab === 'comments' ? (
         <CommentThread
           comments={comments}
           allDevelopers={allDevelopers}

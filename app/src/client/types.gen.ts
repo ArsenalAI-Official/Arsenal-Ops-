@@ -812,6 +812,117 @@ export type GenerateStoriesRequest = {
 };
 
 /**
+ * GitHubActivityRow
+ *
+ * One developer's GitHub activity for a window.
+ *
+ * The four counts are reported side by side and never summed into a score:
+ * they measure different things and a composite would imply an exchange rate
+ * between authoring and reviewing that does not exist.
+ *
+ * `github_linked` is False when the developer has no `github_username`, so the
+ * UI can show "not linked" instead of a misleading row of zeros.
+ */
+export type GitHubActivityRow = {
+  /**
+   * Commits
+   */
+  commits: number;
+  /**
+   * Developer Id
+   */
+  developer_id: number;
+  /**
+   * Developer Name
+   */
+  developer_name: string;
+  /**
+   * Github Linked
+   */
+  github_linked: boolean;
+  /**
+   * Github Username
+   */
+  github_username: string | null;
+  /**
+   * Prs Merged
+   */
+  prs_merged: number;
+  /**
+   * Prs Opened
+   */
+  prs_opened: number;
+  /**
+   * Reviews Given
+   */
+  reviews_given: number;
+};
+
+/**
+ * GitHubPullRequestResponse
+ *
+ * A pull request linked to this work item.
+ *
+ * `state` is Arsenal's three-value form (open / merged / closed), not
+ * GitHub's two — a merged PR and an abandoned one look identical in GitHub's
+ * own `state` field and the ticket panel needs to distinguish them.
+ */
+export type GitHubPullRequestResponse = {
+  /**
+   * Author Developer Id
+   */
+  author_developer_id: number | null;
+  /**
+   * Author Login
+   */
+  author_login: string | null;
+  /**
+   * Base Ref
+   */
+  base_ref: string | null;
+  /**
+   * Closed At
+   */
+  closed_at: string | null;
+  /**
+   * Draft
+   */
+  draft: boolean;
+  /**
+   * Head Ref
+   */
+  head_ref: string | null;
+  /**
+   * Html Url
+   */
+  html_url: string | null;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Merged At
+   */
+  merged_at: string | null;
+  /**
+   * Pr Number
+   */
+  pr_number: number;
+  /**
+   * Repo Full Name
+   */
+  repo_full_name: string;
+  /**
+   * State
+   */
+  state: string;
+  /**
+   * Title
+   */
+  title: string | null;
+};
+
+/**
  * GoalCreate
  */
 export type GoalCreate = {
@@ -3037,6 +3148,30 @@ export type ValidationError = {
 };
 
 /**
+ * WebhookAck
+ *
+ * Acknowledgement returned to GitHub.
+ *
+ * GitHub ignores the body entirely and only looks at the status code; this
+ * exists so the response is self-describing when a human replays a delivery
+ * from the App's "Recent Deliveries" tab.
+ */
+export type WebhookAck = {
+  /**
+   * Accepted
+   */
+  accepted: boolean;
+  /**
+   * Delivery Id
+   */
+  delivery_id: string;
+  /**
+   * Event
+   */
+  event: string;
+};
+
+/**
  * WeeklyTicket
  *
  * Compact ticket shape for the Projects → Reports drill-down.
@@ -5130,6 +5265,40 @@ export type CreateDeveloperApiDevelopersPostResponses = {
 export type CreateDeveloperApiDevelopersPostResponse =
   CreateDeveloperApiDevelopersPostResponses[keyof CreateDeveloperApiDevelopersPostResponses];
 
+export type ListGithubActivityApiDevelopersGithubActivityGetData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Internal Only
+     */
+    internal_only?: boolean;
+  };
+  url: '/api/developers/github-activity';
+};
+
+export type ListGithubActivityApiDevelopersGithubActivityGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type ListGithubActivityApiDevelopersGithubActivityGetError =
+  ListGithubActivityApiDevelopersGithubActivityGetErrors[keyof ListGithubActivityApiDevelopersGithubActivityGetErrors];
+
+export type ListGithubActivityApiDevelopersGithubActivityGetResponses = {
+  /**
+   * Response List Github Activity Api Developers Github Activity Get
+   *
+   * Successful Response
+   */
+  200: Array<GitHubActivityRow>;
+};
+
+export type ListGithubActivityApiDevelopersGithubActivityGetResponse =
+  ListGithubActivityApiDevelopersGithubActivityGetResponses[keyof ListGithubActivityApiDevelopersGithubActivityGetResponses];
+
 export type GetMyCapacityApiDevelopersMeCapacityGetData = {
   body?: never;
   path?: never;
@@ -5358,6 +5527,35 @@ export type UpdateDeveloperApiDevelopersDeveloperIdPutResponses = {
 
 export type UpdateDeveloperApiDevelopersDeveloperIdPutResponse =
   UpdateDeveloperApiDevelopersDeveloperIdPutResponses[keyof UpdateDeveloperApiDevelopersDeveloperIdPutResponses];
+
+export type GetDeveloperGithubActivityApiDevelopersDeveloperIdGithubActivityGetData = {
+  body?: never;
+  path: {
+    /**
+     * Developer Id
+     */
+    developer_id: number;
+  };
+  query?: never;
+  url: '/api/developers/{developer_id}/github-activity';
+};
+
+export type GetDeveloperGithubActivityApiDevelopersDeveloperIdGithubActivityGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetDeveloperGithubActivityApiDevelopersDeveloperIdGithubActivityGetError =
+  GetDeveloperGithubActivityApiDevelopersDeveloperIdGithubActivityGetErrors[keyof GetDeveloperGithubActivityApiDevelopersDeveloperIdGithubActivityGetErrors];
+
+export type GetDeveloperGithubActivityApiDevelopersDeveloperIdGithubActivityGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: unknown;
+};
 
 export type HealthCheckApiHealthGetData = {
   body?: never;
@@ -7038,6 +7236,23 @@ export type RebalanceRoadmapSprintsApiRoadmapRebalanceSprintsPostResponses = {
 export type RebalanceRoadmapSprintsApiRoadmapRebalanceSprintsPostResponse =
   RebalanceRoadmapSprintsApiRoadmapRebalanceSprintsPostResponses[keyof RebalanceRoadmapSprintsApiRoadmapRebalanceSprintsPostResponses];
 
+export type ReceiveGithubWebhookApiWebhooksGithubPostData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/webhooks/github';
+};
+
+export type ReceiveGithubWebhookApiWebhooksGithubPostResponses = {
+  /**
+   * Successful Response
+   */
+  202: WebhookAck;
+};
+
+export type ReceiveGithubWebhookApiWebhooksGithubPostResponse =
+  ReceiveGithubWebhookApiWebhooksGithubPostResponses[keyof ReceiveGithubWebhookApiWebhooksGithubPostResponses];
+
 export type ListWorkItemsApiWorkitemsGetData = {
   body?: never;
   path?: never;
@@ -7845,6 +8060,40 @@ export type RemoveItemDependencyApiWorkitemsItemIdDependenciesDepIdDeleteRespons
    */
   200: unknown;
 };
+
+export type GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetData = {
+  body?: never;
+  path: {
+    /**
+     * Item Id
+     */
+    item_id: number;
+  };
+  query?: never;
+  url: '/api/workitems/{item_id}/github';
+};
+
+export type GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetError =
+  GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetErrors[keyof GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetErrors];
+
+export type GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetResponses = {
+  /**
+   * Response Get Work Item Pull Requests Api Workitems  Item Id  Github Get
+   *
+   * Successful Response
+   */
+  200: Array<GitHubPullRequestResponse>;
+};
+
+export type GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetResponse =
+  GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetResponses[keyof GetWorkItemPullRequestsApiWorkitemsItemIdGithubGetResponses];
 
 export type LogHoursApiWorkitemsItemIdLogHoursPostData = {
   body: LogHoursRequest;

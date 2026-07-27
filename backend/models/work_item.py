@@ -16,6 +16,7 @@ from database import Base
 if TYPE_CHECKING:
     from models.comment import Comment
     from models.developer import Developer
+    from models.github_pull_request import GitHubPullRequest
     from models.project import Project
     from models.project_goal import ProjectGoal
     from models.sprint import Sprint
@@ -164,6 +165,15 @@ class WorkItem(Base):
         "TimeEntry", back_populates="work_item", cascade="all, delete-orphan"
     )
     goal: Mapped["ProjectGoal | None"] = relationship("ProjectGoal", back_populates="work_items")
+    # GitHub PRs referencing this ticket's key. Many-to-many: one PR can close
+    # several tickets and one ticket can span several PRs. Declared explicitly
+    # with back_populates rather than relying on a backref from the PR side, so
+    # the attribute is visible to the type checker.
+    github_pull_requests: Mapped[list["GitHubPullRequest"]] = relationship(
+        "GitHubPullRequest",
+        secondary="work_item_github_prs",
+        back_populates="work_items",
+    )
     dependencies: Mapped[list["TaskDependency"]] = relationship(
         "TaskDependency",
         foreign_keys="TaskDependency.work_item_id",

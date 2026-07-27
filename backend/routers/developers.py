@@ -536,6 +536,67 @@ def set_my_timesheet_billable(
     return None
 
 
+class GitHubActivityRow(BaseModel):
+    """One developer's GitHub activity for a window.
+
+    The four counts are reported side by side and never summed into a score:
+    they measure different things and a composite would imply an exchange rate
+    between authoring and reviewing that does not exist.
+
+    `github_linked` is False when the developer has no `github_username`, so the
+    UI can show "not linked" instead of a misleading row of zeros.
+    """
+
+    developer_id: int
+    developer_name: str
+    github_username: str | None
+    github_linked: bool
+    commits: int
+    prs_opened: int
+    prs_merged: int
+    reviews_given: int
+
+
+# Registered before `/{developer_id}` — FastAPI matches in declaration order,
+# so a literal path declared after the parameterised one would be shadowed.
+@router.get("/github-activity", response_model=list[GitHubActivityRow])
+def list_github_activity(
+    internal_only: bool = True,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Per-developer GitHub activity for the current capacity week.
+
+    Windowed with `capacity_service.week_boundaries` (Saturday 00:00 → Friday
+    23:59 UTC) so these numbers line up with the capacity views rather than
+    disagreeing by a day or two.
+    """
+    from services.github_activity import team_activity
+
+    return team_activity(db, internal_only=internal_only)
+
+
+@router.get("/{developer_id}/github-activity")
+def get_developer_github_activity(
+    developer_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """GitHub activity for one developer over the current capacity week."""
+    developer = db.query(Developer).filter(Developer.id == developer_id).first()
+    if not developer:
+        raise HTTPException(status_code=404, detail="Developer not found")
+
+    from services.github_activity import developer_activity
+
+    return {
+        **developer_activity(db, developer_id),
+        "developer_name": developer.name,
+        "github_username": developer.github_username,
+        "github_linked": bool(developer.github_username),
+    }
+
+
 @router.get("/{developer_id}", response_model=DeveloperResponse)
 def get_developer(
     developer_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)

@@ -6,6 +6,12 @@ from models.architecture import Architecture
 from models.calendar_event import CalendarEvent
 from models.comment import Comment
 from models.developer import Developer, project_developers
+from models.github_commit import GitHubCommit
+from models.github_installation import GitHubInstallation
+from models.github_invitation import GitHubInvitation
+from models.github_pull_request import GitHubPullRequest, work_item_github_prs
+from models.github_review import GitHubReview
+from models.github_webhook_event import GitHubWebhookEvent
 from models.market_insight import MarketInsight
 from models.milestone import Milestone
 from models.persona import Persona
@@ -36,6 +42,12 @@ __all__ = [
     "CalendarEvent",
     "Comment",
     "Developer",
+    "GitHubCommit",
+    "GitHubInstallation",
+    "GitHubInvitation",
+    "GitHubPullRequest",
+    "GitHubReview",
+    "GitHubWebhookEvent",
     "MarketInsight",
     "Milestone",
     "Persona",
@@ -64,4 +76,5 @@ __all__ = [
     "WorkforceIntegration",
     "project_developers",
     "user_roles",
+    "work_item_github_prs",
 ]
