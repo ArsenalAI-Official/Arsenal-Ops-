@@ -98,7 +98,9 @@ def parse_event(raw: dict, dev_email: str) -> dict | None:
     title = PRIVATE_EVENT_TITLE if is_private else (raw.get("summary") or PRIVATE_EVENT_TITLE)
 
     # Parse the project from the REAL summary (never the masked title). Private
-    # events have no parseable title, so their project stays None.
+    # events have no parseable title, so their project stays None. This is a raw
+    # candidate — calendar_sync validates it against the real projects table
+    # before storing.
     project = None if is_private else extract_project_from_title(raw.get("summary"))
 
     organizer_email = (raw.get("organizer") or {}).get("email")
