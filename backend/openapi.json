@@ -3529,6 +3529,43 @@
         "title": "PulseOverridePayload",
         "type": "object"
       },
+      "QBTimeConfigureResponse": {
+        "properties": {
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Label"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "QBTimeConfigureResponse",
+        "type": "object"
+      },
+      "QBTimeTokenRequest": {
+        "properties": {
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "QBTimeTokenRequest",
+        "type": "object"
+      },
       "RebalanceSprintOut": {
         "properties": {
           "duration_weeks": {
@@ -7300,6 +7337,78 @@
           }
         ],
         "summary": "Link Project To Client",
+        "tags": [
+          "workforce"
+        ]
+      }
+    },
+    "/api/admin/workforce/qbtime/token": {
+      "delete": {
+        "description": "Remove the stored QB Time token (idempotent).\n\nNo upstream revoke exists for UI-minted QB Time tokens \u2014 the admin\ndeletes the application under Feature Add-ons \u2192 API to invalidate it\nat Intuit. This endpoint only clears our encrypted copy, which is\nenough to stop the sync from targeting QB Time.",
+        "operationId": "remove_qbtime_token_api_admin_workforce_qbtime_token_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QBTimeConfigureResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Remove Qbtime Token",
+        "tags": [
+          "workforce"
+        ]
+      },
+      "put": {
+        "description": "Store the QuickBooks Time API token \u2014 verified live, encrypted at rest.\n\nThe token is validated with a real GET /current_user round-trip BEFORE\nanything is persisted, so a typo'd paste fails loudly here instead of\nsilently breaking the next sync run.\n\nRequires the QBO integration row to exist first: the QB Time token\nattaches to the singleton `WorkforceIntegration` row, and the sync's\nclient/jobcode mapping is seeded from the QBO link anyway. Note that\n`/disconnect` deletes the whole row \u2014 QB Time config included \u2014 so a\nQBO reconnect requires re-pasting the token.\n\nLike every endpoint in this router: the token (plaintext or\nciphertext) is NEVER returned in any response.",
+        "operationId": "set_qbtime_token_api_admin_workforce_qbtime_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QBTimeTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QBTimeConfigureResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set Qbtime Token",
         "tags": [
           "workforce"
         ]

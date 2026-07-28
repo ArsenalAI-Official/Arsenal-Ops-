@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import type { QbTimeConfigureResponse } from '@/client';
 import { apiFetch } from '@/lib/api';
 import type { WorkforceClient, WorkforceStatus } from '../types';
 import { ADMIN_REFETCH } from './adminRefetch';
@@ -123,6 +124,54 @@ export function useWorkforceAdmin() {
     disconnectMutation,
     syncMutation,
   };
+}
+
+/**
+ * QuickBooks Time token management (Workforce visibility). The token is
+ * write-only: PUT verifies it live against QB Time before the server
+ * stores it encrypted; the status query only ever reports
+ * `qbtime_configured` + the account label. Both mutations invalidate the
+ * status query so the card reflects the new state immediately.
+ */
+export function useQbTimeToken() {
+  const queryClient = useQueryClient();
+  const invalidateStatus = () =>
+    queryClient.invalidateQueries({ queryKey: ['admin', 'workforceStatus'] });
+
+  const saveMutation = useMutation({
+    mutationFn: (token: string) =>
+      apiFetch<QbTimeConfigureResponse>('/api/admin/workforce/qbtime/token', {
+        method: 'PUT',
+        body: JSON.stringify({ token }),
+      }),
+    onSuccess: (result) => {
+      toast.success(
+        result.account_label
+          ? `QuickBooks Time token verified — acting as ${result.account_label}.`
+          : 'QuickBooks Time token verified and saved.',
+      );
+      invalidateStatus();
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : 'Could not save the QuickBooks Time token.'),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<QbTimeConfigureResponse>('/api/admin/workforce/qbtime/token', {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      toast.success('QuickBooks Time token removed.');
+      invalidateStatus();
+    },
+    onError: (err) =>
+      toast.error(
+        err instanceof Error ? err.message : 'Could not remove the QuickBooks Time token.',
+      ),
+  });
+
+  return { saveMutation, removeMutation };
 }
 
 /**

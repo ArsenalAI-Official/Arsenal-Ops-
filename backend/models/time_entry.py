@@ -4,7 +4,7 @@ import sys
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from time_utils import utcnow
@@ -40,6 +40,15 @@ class TimeEntry(Base):
     # Indexed because the sync worker filters on `IS NULL`; presence of
     # this column on a row also blocks re-syncing (idempotency).
     workforce_entry_id: Mapped[str | None] = mapped_column(String(64), index=True)
+
+    # QuickBooks Time timesheet id, set when the entry was pushed to QB
+    # Time instead (the Workforce-visible destination). At most ONE of
+    # `workforce_entry_id` / `qbtime_timesheet_id` is ever set: the sync
+    # requires BOTH to be NULL for eligibility in either mode, because an
+    # entry that reached one system must never be pushed to the other —
+    # QB Time exports approved time into QBO, so crossing the streams
+    # would double the hours in the books.
+    qbtime_timesheet_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
 
     # When the dev clicked "Submit & Sync" in the Review modal (or the
     # admin force-sync ran). NULL = draft (not yet reviewed by the dev).
@@ -82,6 +91,7 @@ class TimeEntry(Base):
             "description": self.description,
             "logged_at": self.logged_at.isoformat() if self.logged_at else None,
             "workforce_entry_id": self.workforce_entry_id,
+            "qbtime_timesheet_id": self.qbtime_timesheet_id,
             "submitted_at": self.submitted_at.isoformat() if self.submitted_at else None,
             "billable": self.billable,
         }

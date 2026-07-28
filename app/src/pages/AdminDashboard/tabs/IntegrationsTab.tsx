@@ -1,4 +1,13 @@
-import { CalendarClock, CheckCircle2, AlertTriangle, RefreshCw, Plug, PlugZap } from 'lucide-react';
+import {
+  CalendarClock,
+  CheckCircle2,
+  AlertTriangle,
+  KeyRound,
+  RefreshCw,
+  Plug,
+  PlugZap,
+} from 'lucide-react';
+import { useState } from 'react';
 import type { CalendarStatusResponse } from '@/client';
 import { Button } from '@/components/ui/button';
 import type { WorkforceIntegrationSafe } from '../types';
@@ -15,6 +24,12 @@ interface IntegrationsTabProps {
   onDisconnect: () => void;
   onSync: () => void;
   onRefreshClients: () => void;
+  // QuickBooks Time token (Workforce visibility) — lives on the same
+  // integration row, so it renders inside the QuickBooks card.
+  isSavingQbTimeToken: boolean;
+  isRemovingQbTimeToken: boolean;
+  onSaveQbTimeToken: (token: string) => void;
+  onRemoveQbTimeToken: () => void;
   // Google Calendar card — service-account integration (no connect flow).
   calendarLoading: boolean;
   calendarStatus: CalendarStatusResponse | null;
@@ -114,6 +129,10 @@ const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
   onDisconnect,
   onSync,
   onRefreshClients,
+  isSavingQbTimeToken,
+  isRemovingQbTimeToken,
+  onSaveQbTimeToken,
+  onRemoveQbTimeToken,
   calendarLoading,
   calendarStatus,
   isCalendarSyncing,
@@ -145,7 +164,7 @@ const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
               )}
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">QuickBooks Time</h3>
+              <h3 className="text-sm font-semibold text-white">QuickBooks</h3>
               <p className="text-xs text-[#737373] mt-0.5">
                 Sync logged hours to QuickBooks under each project's tagged client.
               </p>
@@ -190,6 +209,14 @@ const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   Disconnect
                 </Button>
               </div>
+
+              <QbTimeSection
+                integration={integration}
+                isSaving={isSavingQbTimeToken}
+                isRemoving={isRemovingQbTimeToken}
+                onSave={onSaveQbTimeToken}
+                onRemove={onRemoveQbTimeToken}
+              />
             </>
           ) : (
             <>
@@ -299,6 +326,102 @@ function GoogleCalendarCard({ loading, status, isSyncing, onSync }: GoogleCalend
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+interface QbTimeSectionProps {
+  integration: WorkforceIntegrationSafe;
+  isSaving: boolean;
+  isRemoving: boolean;
+  onSave: (token: string) => void;
+  onRemove: () => void;
+}
+
+// QuickBooks Time token — the Workforce-visibility upgrade. When a token
+// is configured the sync writes timesheets to QuickBooks Time (visible to
+// employees in the Workforce portal) INSTEAD of QBO time tracking; QB
+// Time exports approved time into QBO on its own. The token is
+// write-only: we can paste a new one or remove it, never read it back.
+function QbTimeSection({
+  integration,
+  isSaving,
+  isRemoving,
+  onSave,
+  onRemove,
+}: QbTimeSectionProps) {
+  const [token, setToken] = useState('');
+  const configured = integration.qbtime_configured;
+
+  const handleSave = () => {
+    const trimmed = token.trim();
+    if (!trimmed) return;
+    onSave(trimmed);
+    setToken('');
+  };
+
+  return (
+    <div className="mt-2 pt-4 border-t border-[rgba(255,255,255,0.05)] space-y-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[#737373]" />
+          <div>
+            <div className="text-sm font-medium text-white">
+              QuickBooks Time — Workforce visibility
+            </div>
+            <p className="text-xs text-[#737373] mt-0.5">
+              With a QuickBooks Time API token, hours sync as timesheets employees can see in the
+              Workforce portal (instead of QuickBooks Online time tracking).
+            </p>
+          </div>
+        </div>
+        <ConfiguredPill configured={configured} />
+      </div>
+
+      {configured ? (
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="text-xs text-[#a3a3a3]">
+            Acting as <span className="text-white">{integration.qbtime_account_label ?? '—'}</span>
+            {' · '}configured {formatTimestamp(integration.qbtime_connected_at)}
+          </div>
+          <Button
+            variant="ghost"
+            onClick={onRemove}
+            disabled={isRemoving}
+            className="text-[#737373] hover:text-red-400"
+          >
+            {isRemoving ? 'Removing…' : 'Remove token'}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSave();
+              }}
+              placeholder="Paste QuickBooks Time API token"
+              aria-label="QuickBooks Time API token"
+              autoComplete="off"
+              className="flex-1 min-w-[220px] bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.08)] rounded-md px-3 py-2 text-sm text-white placeholder:text-[#525252] focus:outline-none focus:border-[rgba(224,185,84,0.5)]"
+            />
+            <Button
+              onClick={handleSave}
+              disabled={isSaving || !token.trim()}
+              className="bg-[#E0B954] hover:bg-[#E0B954]/90 text-black"
+            >
+              {isSaving ? 'Verifying…' : 'Verify & save'}
+            </Button>
+          </div>
+          <p className="text-[11px] text-[#737373]">
+            Minted by the QuickBooks admin in QuickBooks Time under Feature Add-ons → API → “Add a
+            new application”. Verified live before saving; stored encrypted, never shown again.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

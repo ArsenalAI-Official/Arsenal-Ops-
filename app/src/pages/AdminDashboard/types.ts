@@ -123,6 +123,13 @@ export interface WorkforceIntegrationSafe {
   last_sync_error: string | null;
   last_synced_count: number;
   last_failed_count: number;
+  // QuickBooks Time (Workforce visibility). The token itself is
+  // write-only — the server exposes only whether one is configured and
+  // whose identity it acts as.
+  qbtime_configured: boolean;
+  qbtime_account_label: string | null;
+  qbtime_connected_at: string | null;
+  qbtime_connected_by_user_id: number | null;
 }
 
 export interface WorkforceStatus {

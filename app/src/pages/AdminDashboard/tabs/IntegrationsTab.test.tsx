@@ -25,6 +25,10 @@ const baseProps = {
   onDisconnect: () => {},
   onSync: () => {},
   onRefreshClients: () => {},
+  isSavingQbTimeToken: false,
+  isRemovingQbTimeToken: false,
+  onSaveQbTimeToken: () => {},
+  onRemoveQbTimeToken: () => {},
   calendarLoading: false,
   calendarStatus: null as CalendarStatusResponse | null,
   isCalendarSyncing: false,
@@ -79,5 +83,77 @@ describe('IntegrationsTab — Google Calendar card', () => {
 
     const btn = screen.getByRole('button', { name: /sync running/i });
     expect(btn).toBeDisabled();
+  });
+});
+
+const connectedIntegration = {
+  id: 1,
+  realm_id: '1234567890',
+  company_name: 'Arsenal AI',
+  service_item_id: '42',
+  service_item_name: 'Hours',
+  connected_at: '2026-07-01T12:00:00Z',
+  connected_by_user_id: 1,
+  last_sync_at: null,
+  last_sync_status: null,
+  last_sync_error: null,
+  last_synced_count: 0,
+  last_failed_count: 0,
+  qbtime_configured: false,
+  qbtime_account_label: null,
+  qbtime_connected_at: null,
+  qbtime_connected_by_user_id: null,
+};
+
+describe('IntegrationsTab — QuickBooks Time token section', () => {
+  it('is hidden until QuickBooks is connected', () => {
+    renderPlain(<IntegrationsTab {...baseProps} />);
+    expect(screen.queryByText(/QuickBooks Time — Workforce visibility/)).not.toBeInTheDocument();
+  });
+
+  it('unconfigured: save is disabled until a token is typed, then fires with the trimmed token', async () => {
+    const onSaveQbTimeToken = vi.fn();
+    const { user } = renderPlain(
+      <IntegrationsTab
+        {...baseProps}
+        connected
+        integration={connectedIntegration}
+        onSaveQbTimeToken={onSaveQbTimeToken}
+      />,
+    );
+
+    const saveBtn = screen.getByRole('button', { name: /verify & save/i });
+    expect(saveBtn).toBeDisabled();
+
+    await user.type(screen.getByLabelText('QuickBooks Time API token'), '  S.token-123  ');
+    expect(saveBtn).toBeEnabled();
+
+    await user.click(saveBtn);
+    expect(onSaveQbTimeToken).toHaveBeenCalledWith('S.token-123');
+    // Input clears after handing the token off.
+    expect(screen.getByLabelText('QuickBooks Time API token')).toHaveValue('');
+  });
+
+  it('configured: shows the acting identity and wires Remove token', async () => {
+    const onRemoveQbTimeToken = vi.fn();
+    const { user } = renderPlain(
+      <IntegrationsTab
+        {...baseProps}
+        connected
+        integration={{
+          ...connectedIntegration,
+          qbtime_configured: true,
+          qbtime_account_label: 'Sahil Fayaz (sahil.fayaz@arsenalai.com)',
+          qbtime_connected_at: '2026-07-27T12:00:00Z',
+        }}
+        onRemoveQbTimeToken={onRemoveQbTimeToken}
+      />,
+    );
+
+    expect(screen.getByText('Sahil Fayaz (sahil.fayaz@arsenalai.com)')).toBeInTheDocument();
+    expect(screen.queryByLabelText('QuickBooks Time API token')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /remove token/i }));
+    expect(onRemoveQbTimeToken).toHaveBeenCalledTimes(1);
   });
 });
