@@ -20,6 +20,7 @@ import pytest
 
 from models.github_installation import GitHubInstallation
 from models.github_webhook_event import (
+    STATUS_FAILED,
     STATUS_IGNORED,
     STATUS_PROCESSED,
     GitHubWebhookEvent,
@@ -303,11 +304,18 @@ def test_pull_request_event_is_dispatched_to_the_link_handler(db):
     assert row.status == STATUS_PROCESSED
 
 
-def test_a_malformed_pull_request_payload_is_recorded_not_raised(db):
-    """The handler returns a skip marker rather than exploding the delivery."""
+def test_a_malformed_pull_request_payload_is_recorded_as_skipped(db):
+    """A handler that skips must NOT be recorded as processed.
+
+    Marking a skip `processed` made "applied" and "dropped" indistinguishable
+    in the table — the exact distinction a retry sweep, or someone debugging a
+    PR link that never appeared, needs to be able to make.
+    """
     row = _recorded(db, delivery_id="d-10-bad", event="pull_request", payload={"action": "opened"})
     dispatch(db, row)
-    assert row.status == STATUS_PROCESSED
+    assert row.status == STATUS_IGNORED
+    assert row.error is not None
+    assert "malformed_payload" in row.error
     assert row.processed_at is not None
 
 
@@ -479,3 +487,66 @@ def test_rejected_delivery_writes_nothing(wired_client, db):
     response = _post(wired_client, {"zen": "hi"}, signature="sha256=deadbeef", delivery="e2e-4")
     assert response.status_code == 401
     assert db.query(GitHubWebhookEvent).count() == before
+
+
+# --------------------------------------------- error-path ordering (regression)
+
+
+def test_a_failing_handler_marks_the_delivery_failed(db, monkeypatch):
+    """The error path must record FAILED, not strand the row at `received`.
+
+    Regression for a live-testing find: `dispatch` logged `row.delivery_id`
+    BEFORE `db.rollback()`. After a failed flush the Session needs a rollback,
+    so that attribute access raised PendingRollbackError, `_finish` never ran,
+    and the row kept its initial `received` status — hiding the real error.
+    """
+    row = _recorded(
+        db,
+        delivery_id="d-fail",
+        event="pull_request",
+        payload={
+            "action": "opened",
+            "repository": {"full_name": "o/r"},
+            "pull_request": {"number": 1},
+        },
+    )
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("handler exploded")
+
+    monkeypatch.setattr("services.github_link.handle_pull_request_event", boom)
+
+    dispatch(db, row)  # must not raise
+
+    assert row.status == STATUS_FAILED
+    assert row.error is not None
+    assert "handler exploded" in row.error
+    assert row.processed_at is not None
+
+
+def test_a_real_flush_failure_still_records_the_delivery_as_failed(db, monkeypatch):
+    """The exact shape that broke in production, reproduced faithfully.
+
+    A mock that merely *raises* IntegrityError is not enough — it leaves the
+    Session healthy, so the buggy ordering passes. The bug needed a genuine
+    failed flush, which puts the Session into the pending-rollback state where
+    any subsequent attribute read raises instead of returning a value.
+
+    So this handler performs a real duplicate INSERT and lets the flush fail.
+    """
+    row = _recorded(db, delivery_id="d-flush", event="push", payload={"ref": "refs/heads/main"})
+
+    def duplicate_insert(session, _payload):
+        # Violates github_webhook_events.delivery_id UNIQUE on flush.
+        session.add(
+            GitHubWebhookEvent(delivery_id="d-flush", event="push", payload={}),
+        )
+        session.flush()
+
+    monkeypatch.setattr("services.github_activity.handle_push_event", duplicate_insert)
+
+    dispatch(db, row)  # must not raise
+
+    assert row.status == STATUS_FAILED, "must not be left stranded at `received`"
+    assert row.error is not None
+    assert row.processed_at is not None

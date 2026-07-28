@@ -18,6 +18,7 @@ import pytest
 
 from models.developer import Developer
 from models.github_commit import GitHubCommit
+from models.github_pull_request import GitHubPullRequest
 from models.github_review import GitHubReview
 from services.capacity_service import week_boundaries
 from services.github_activity import (
@@ -217,9 +218,31 @@ def test_review_is_ingested_and_linked_to_its_pr(db):
     assert review.reviewer_developer_id is not None
 
 
-def test_review_for_an_unknown_pr_is_skipped(db):
-    """Reviews arrive after the pull_request event that creates the PR row."""
-    result = handle_pull_request_review_event(db, _review_payload())
+def test_review_for_an_unknown_pr_creates_the_pr_row(db):
+    """A review must never be dropped just because its PR row is missing.
+
+    Reviews and pull_request deliveries are processed concurrently, so a review
+    can genuinely arrive first — and a webhook enabled mid-flight misses the
+    `opened` event entirely. GitHub includes the full pull_request object on
+    review events, so the row is created from it rather than losing the signal.
+    """
+    payload = _review_payload()
+    payload["pull_request"] = _pr_payload(number=3)["pull_request"]
+
+    result = handle_pull_request_review_event(db, payload)
+
+    assert result["ingested"] == 1
+    assert db.query(GitHubReview).count() == 1
+    assert db.query(GitHubPullRequest).filter_by(pr_number=3).count() == 1
+
+
+def test_review_with_no_usable_pull_request_is_skipped(db):
+    """A payload carrying no repo/number is genuinely unusable — skip it."""
+    payload = _review_payload()
+    payload.pop("repository")
+    payload["pull_request"] = {}
+
+    result = handle_pull_request_review_event(db, payload)
     assert result["skipped"] == "unknown_pull_request"
     assert db.query(GitHubReview).count() == 0
 
@@ -269,8 +292,9 @@ def test_developer_activity_counts_all_four_signals(db):
     assert stats["commits"] == 2
     assert stats["prs_opened"] == 2
     assert stats["prs_merged"] == 1
-    # The review targeted PR #3, which does not exist here, so it was skipped.
-    assert stats["reviews_given"] == 0
+    # The review targeted PR #3, which had no row — the handler now creates it
+    # from the review payload rather than dropping the review, so it counts.
+    assert stats["reviews_given"] == 1
 
 
 def test_activity_excludes_work_outside_the_window(db):

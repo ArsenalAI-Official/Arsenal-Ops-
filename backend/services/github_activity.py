@@ -139,10 +139,13 @@ def handle_push_event(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
 def handle_pull_request_review_event(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     """Ingest a `pull_request_review` delivery.
 
-    Requires the PR row to already exist — reviews arrive after the
-    `pull_request` event that created it. If it is missing (webhook enabled
-    mid-flight, or the PR event failed), the review is skipped rather than
-    inventing a PR row from a partial payload.
+    The PR row may not exist yet: reviews and `pull_request` deliveries are
+    processed concurrently, so a review can land first, and webhooks enabled
+    mid-flight miss the `opened` event entirely. Dropping the review in that
+    case silently loses the signal reviews exist to capture — so the PR row is
+    created from this payload instead. GitHub includes the full `pull_request`
+    object on review events, so nothing is invented; the same upsert used for
+    `pull_request` deliveries handles it, staleness guard included.
     """
     review = payload.get("review") or {}
     review_id = review.get("id")
@@ -163,13 +166,26 @@ def handle_pull_request_review_event(db: Session, payload: dict[str, Any]) -> di
         .first()
     )
     if pr_row is None:
+        # Imported here to avoid a circular import at module scope:
+        # github_link does not import this module, but keeping the dependency
+        # lazy matches how github_webhook dispatches into both.
+        from services.github_link import upsert_pull_request
+
+        pr_row = upsert_pull_request(db, payload)
+        if pr_row is None:
+            logger.info(
+                "[github-activity] review %s skipped — payload carries no usable "
+                "pull_request for %s#%s",
+                review_id,
+                repo_full_name,
+                pr_number,
+            )
+            return {"ingested": 0, "skipped": "unknown_pull_request"}
         logger.info(
-            "[github-activity] review %s skipped — no PR row for %s#%s",
-            review_id,
+            "[github-activity] created PR row for %s#%s from a review delivery",
             repo_full_name,
             pr_number,
         )
-        return {"ingested": 0, "skipped": "unknown_pull_request"}
 
     login = (review.get("user") or {}).get("login")
     existing = db.query(GitHubReview).filter(GitHubReview.github_review_id == review_id).first()

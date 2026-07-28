@@ -1001,6 +1001,71 @@ def run_migrations():
             except Exception as e:
                 print(f"[MIGRATION ERROR] calendar_events.{_col}: {e}")
 
+        # Migration: Add event_updated_at to github_pull_requests.
+        #
+        # Holds GitHub's own pull_request.updated_at from the delivery that last
+        # wrote the row, so out-of-order concurrent deliveries can be detected
+        # and the older one ignored. Fresh installs get this from
+        # Base.metadata.create_all; this covers databases created between the
+        # table landing and this column being added.
+        try:
+            result = conn.execute(
+                text("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_name = 'github_pull_requests'
+                  AND column_name = 'event_updated_at'
+            """)
+            )
+            if not result.fetchone():
+                # Only ALTER if the table itself exists — on a fresh database
+                # create_all has already made it with the column.
+                table_exists = conn.execute(
+                    text("""
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_name = 'github_pull_requests'
+                """)
+                ).fetchone()
+                if table_exists:
+                    print("[MIGRATION] Adding event_updated_at to github_pull_requests...")
+                    conn.execute(
+                        text(
+                            "ALTER TABLE github_pull_requests ADD COLUMN event_updated_at TIMESTAMP"
+                        )
+                    )
+                    conn.commit()
+                    print("[MIGRATION] github_pull_requests.event_updated_at added successfully!")
+        except Exception as e:
+            print(f"[MIGRATION ERROR] github_pull_requests.event_updated_at: {e}")
+
+        # Migration: Add body to github_pull_requests.
+        #
+        # The PR description is scanned for work-item keys ("Fixes PROJ-12"),
+        # which is the most common way people reference a ticket. Same
+        # create_all-vs-ALTER reasoning as event_updated_at above.
+        try:
+            result = conn.execute(
+                text("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_name = 'github_pull_requests' AND column_name = 'body'
+            """)
+            )
+            if not result.fetchone():
+                table_exists = conn.execute(
+                    text("""
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_name = 'github_pull_requests'
+                """)
+                ).fetchone()
+                if table_exists:
+                    print("[MIGRATION] Adding body to github_pull_requests...")
+                    conn.execute(text("ALTER TABLE github_pull_requests ADD COLUMN body TEXT"))
+                    conn.commit()
+                    print("[MIGRATION] github_pull_requests.body added successfully!")
+        except Exception as e:
+            print(f"[MIGRATION ERROR] github_pull_requests.body: {e}")
+
 
 SYSTEM_ROLES: list[tuple[str, str, list[str]]] = [
     ("admin", "Full system access", ["*"]),

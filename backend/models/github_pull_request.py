@@ -88,6 +88,11 @@ class GitHubPullRequest(Base):
     github_id: Mapped[int | None] = mapped_column(BigInteger)
 
     title: Mapped[str | None] = mapped_column(Text)
+    # The PR description. Stored because it is scanned for work-item keys —
+    # "Fixes PROJ-12" in a description is the most common way people reference
+    # a ticket, and matching only on branch name and title silently missed it.
+    # Text, not String(n): PR templates and pasted logs routinely run long.
+    body: Mapped[str | None] = mapped_column(Text)
     html_url: Mapped[str | None] = mapped_column(String(500))
     state: Mapped[str] = mapped_column(String(16), default=PR_STATE_OPEN, index=True)
     draft: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -106,6 +111,14 @@ class GitHubPullRequest(Base):
 
     merged_at: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    # GitHub's own `pull_request.updated_at` from the delivery that last wrote
+    # this row — NOT our write time (that's `updated_at` below). It exists to
+    # order concurrent deliveries: GitHub processes webhooks in parallel, so a
+    # PR's `opened` and `closed` events can be handled out of order and the
+    # older payload would otherwise clobber the newer state back to `open`.
+    # Any delivery whose payload is older than this value is treated as stale.
+    event_updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

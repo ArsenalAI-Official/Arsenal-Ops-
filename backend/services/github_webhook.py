@@ -166,7 +166,17 @@ def dispatch(db: Session, row: GitHubWebhookEvent) -> None:
     Never raises: a handler failure is recorded on the row as FAILED with the
     error text, because this runs in a background task where an exception
     would be swallowed by the event loop and lost.
+
+    Ordering in the error path is load-bearing. `db.rollback()` must happen
+    BEFORE anything reads an ORM attribute or logs one, because a failed flush
+    leaves the Session needing a rollback and *any* attribute access that
+    triggers a refresh raises PendingRollbackError instead. That masked the
+    real error and stranded the row at `received` rather than `failed`. The
+    identifiers used for logging are therefore captured up front, while the
+    Session is still usable.
     """
+    delivery_id = row.delivery_id
+    event = row.event
     try:
         if row.event in ("installation", "installation_repositories"):
             _handle_installation(db, row.payload)
@@ -177,18 +187,15 @@ def dispatch(db: Session, row: GitHubWebhookEvent) -> None:
             # and this module is imported by the router at app startup.
             from services.github_link import handle_pull_request_event
 
-            handle_pull_request_event(db, row.payload)
-            _finish(db, row, STATUS_PROCESSED)
+            _finish_from_result(db, row, handle_pull_request_event(db, row.payload))
         elif row.event == "push":
             from services.github_activity import handle_push_event
 
-            handle_push_event(db, row.payload)
-            _finish(db, row, STATUS_PROCESSED)
+            _finish_from_result(db, row, handle_push_event(db, row.payload))
         elif row.event == "pull_request_review":
             from services.github_activity import handle_pull_request_review_event
 
-            handle_pull_request_review_event(db, row.payload)
-            _finish(db, row, STATUS_PROCESSED)
+            _finish_from_result(db, row, handle_pull_request_review_event(db, row.payload))
         elif row.event == "ping":
             # GitHub sends `ping` once when the webhook is created. Reaching
             # here means the secret and URL are both correct.
@@ -198,9 +205,41 @@ def dispatch(db: Session, row: GitHubWebhookEvent) -> None:
             # Recorded but unhandled — PR 3 adds pull_request/push handling.
             _finish(db, row, STATUS_IGNORED)
     except Exception as exc:
-        logger.exception("[github-webhook] handler failed for delivery %s", row.delivery_id)
+        # Rollback FIRST — see the ordering note in the docstring. Only after
+        # the Session is usable again is it safe to log or touch `row`.
         db.rollback()
-        _finish(db, row, STATUS_FAILED, error=str(exc))
+        logger.exception("[github-webhook] handler failed for delivery %s (%s)", delivery_id, event)
+        try:
+            _finish(db, row, STATUS_FAILED, error=str(exc))
+        except Exception:
+            # The row could not even be marked failed (session unusable, row
+            # detached). Log loudly rather than raising into the threadpool —
+            # the delivery stays at `received`, which a retry sweep can find.
+            logger.exception("[github-webhook] could not mark delivery %s as failed", delivery_id)
+
+
+def _finish_from_result(
+    db: Session,
+    row: GitHubWebhookEvent,
+    result: dict[str, Any] | None,
+) -> None:
+    """Mark a delivery terminal based on what its handler actually did.
+
+    A handler that reports `skipped` did NOT apply the delivery — recording
+    that as `processed` made "we handled it" and "we dropped it" indis-
+    tinguishable in the table, which is exactly the state a retry sweep or a
+    human debugging a missing link needs to tell apart. The reason is kept in
+    `error`, which therefore means "why this delivery did not take effect"
+    rather than strictly "an exception happened".
+    """
+    reason = (result or {}).get("skipped")
+    if reason:
+        logger.info(
+            "[github-webhook] delivery %s (%s) skipped: %s", row.delivery_id, row.event, reason
+        )
+        _finish(db, row, STATUS_IGNORED, error=f"skipped: {reason}")
+    else:
+        _finish(db, row, STATUS_PROCESSED)
 
 
 def _finish(

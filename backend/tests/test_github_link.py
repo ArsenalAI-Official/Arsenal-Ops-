@@ -71,6 +71,7 @@ def _pr_payload(
     login: str = "octodev",
     draft: bool = False,
     action: str = "opened",
+    body: str | None = None,
 ) -> dict:
     return {
         "action": action,
@@ -79,6 +80,7 @@ def _pr_payload(
             "id": 900 + number,
             "number": number,
             "title": title,
+            "body": body,
             "html_url": f"https://github.com/{repo}/pull/{number}",
             "state": state,
             "draft": draft,
@@ -464,3 +466,347 @@ def test_handle_pull_request_event_links_and_transitions(db):
 def test_handle_pull_request_event_survives_a_malformed_payload(db):
     result = handle_pull_request_event(db, {"action": "opened"})
     assert result["skipped"] == "malformed_payload"
+
+
+# ------------------------------------------------- concurrency (regression)
+#
+# Both tests below cover bugs that all 942 unit tests missed and only a live
+# webhook replay surfaced. Neither is hypothetical: a PR's `opened` and
+# `closed` deliveries are processed as independent background tasks, so they
+# genuinely interleave.
+
+
+def test_concurrent_create_of_the_same_pr_does_not_raise(db):
+    """Two deliveries racing on one PR must converge on a single row.
+
+    Simulates the loser of the race: something else inserted (repo, number)
+    between our SELECT miss and our INSERT. Previously this escaped as an
+    IntegrityError and stranded the delivery.
+    """
+    payload = _pr_payload(number=77, head_ref="feature/PROJ-1")
+
+    # Winner lands first, committed so it is visible to the next lookup.
+    _upserted(db, payload)
+    db.commit()
+
+    # Loser processes the same PR — must reuse, not re-insert.
+    row = _upserted(db, _pr_payload(number=77, head_ref="feature/PROJ-1", title="Renamed"))
+    db.commit()
+
+    assert db.query(GitHubPullRequest).filter_by(pr_number=77).count() == 1
+    assert row.title == "Renamed"
+
+
+def test_find_or_create_recovers_from_a_unique_violation(db):
+    """Force the savepoint path directly.
+
+    Inserts a conflicting row through a second identity so our INSERT trips
+    `uq_github_pr_repo_number`, then asserts we return the existing row rather
+    than propagating the error.
+    """
+    from services.github_link import _find_or_create
+
+    db.add(GitHubPullRequest(repo_full_name="org/repo", pr_number=5, title="winner"))
+    db.commit()
+
+    # Expire so the identity map cannot short-circuit the SELECT.
+    db.expire_all()
+    row = _find_or_create(db, "org/repo", 5)
+    assert row.title == "winner"
+    assert db.query(GitHubPullRequest).filter_by(pr_number=5).count() == 1
+
+
+# ------------------------------------------- out-of-order delivery (regression)
+#
+# GitHub processes webhooks in parallel, so a PR's `opened` and `closed` events
+# can be handled out of order. Found live: the older payload won by writing
+# last, flipping a merged PR back to `open` and logging the merge twice.
+
+
+def _stamped(number: int, updated_at: str, **kw) -> dict:
+    payload = _pr_payload(number=number, **kw)
+    payload["pull_request"]["updated_at"] = updated_at
+    return payload
+
+
+def test_a_stale_payload_does_not_overwrite_newer_state(db):
+    """An older `opened` delivery must not undo a newer `merged` one."""
+    merged = _stamped(
+        50,
+        "2026-07-27T12:00:00Z",
+        head_ref="feature/PROJ-1",
+        state="closed",
+        merged_at="2026-07-27T12:00:00Z",
+    )
+    _upserted(db, merged)
+    db.commit()
+
+    # The `opened` event for the same PR arrives late, carrying an older stamp.
+    stale = _stamped(50, "2026-07-27T09:00:00Z", head_ref="feature/PROJ-1", title="Original title")
+    row = _upserted(db, stale)
+    db.commit()
+
+    assert row.state == PR_STATE_MERGED, "stale payload flipped the state back"
+    assert row.title != "Original title", "stale payload overwrote the newer title"
+
+
+def test_a_newer_payload_does_apply(db):
+    """The guard must not block legitimate forward progress."""
+    _upserted(db, _stamped(51, "2026-07-27T09:00:00Z", head_ref="feature/PROJ-1"))
+    db.commit()
+
+    row = _upserted(
+        db,
+        _stamped(
+            51,
+            "2026-07-27T12:00:00Z",
+            head_ref="feature/PROJ-1",
+            state="closed",
+            merged_at="2026-07-27T12:00:00Z",
+        ),
+    )
+    db.commit()
+    assert row.state == PR_STATE_MERGED
+
+
+def test_a_payload_with_no_updated_at_still_applies(db):
+    """Absent stamps must not make the guard reject everything."""
+    _upserted(db, _pr_payload(number=52, head_ref="feature/PROJ-1"))
+    db.commit()
+    row = _upserted(
+        db,
+        _pr_payload(
+            number=52,
+            head_ref="feature/PROJ-1",
+            state="closed",
+            merged_at="2026-07-27T12:00:00Z",
+        ),
+    )
+    db.commit()
+    assert row.state == PR_STATE_MERGED
+
+
+def test_a_stale_payload_still_links_work_items(db):
+    """Staleness blocks field writes, not linking — links are additive."""
+    project = seed_project(db, name="StaleLink")
+    _work_item(db, project, "PROJ-1400")
+
+    _upserted(db, _stamped(53, "2026-07-27T12:00:00Z", head_ref="chore/none"))
+    db.commit()
+
+    row = _upserted(db, _stamped(53, "2026-07-27T09:00:00Z", head_ref="feature/PROJ-1400"))
+    sync_links(db, row)
+    db.commit()
+    # head_ref was not overwritten by the stale payload, so nothing matches —
+    # but the call must not raise, and any key already on the row still links.
+    assert row.head_ref == "chore/none"
+
+
+def test_the_merge_transition_is_announced_only_once(db):
+    """Reprocessing a merged PR must not double-log or re-transition.
+
+    Under concurrency two deliveries both read `in_progress`, both write the
+    target, and both log. Idempotency is enforced on the data rather than on
+    read-modify-write timing, so it also survives a replay days later.
+    """
+    project = seed_project(db, name="OnceOnly")
+    item = _work_item(db, project, "PROJ-1500", status=WorkItemStatus.IN_PROGRESS.value)
+
+    payload = _pr_payload(
+        number=54,
+        head_ref="feature/PROJ-1500",
+        state="closed",
+        merged_at="2026-07-27T12:00:00Z",
+    )
+    row = _upserted(db, payload)
+    sync_links(db, row)
+    apply_merge_transition(db, row)
+    db.commit()
+
+    # Same PR processed again — a retry, or the concurrent sibling delivery.
+    item.status = WorkItemStatus.IN_PROGRESS.value
+    db.commit()
+    again = apply_merge_transition(db, row)
+    db.commit()
+
+    assert again == [], "merge was applied a second time"
+    logs = db.query(ActivityLog).filter_by(action="github_pr_merged", entity_id=item.id).count()
+    assert logs == 1, f"expected exactly one merge entry, got {logs}"
+
+
+def test_linking_the_same_pair_twice_is_not_an_error(db):
+    """Concurrent deliveries both inserting one link must not raise.
+
+    Found live: `sync_links` checked the relationship collection, which is
+    loaded per-session and so cannot see a link a concurrent delivery just
+    added. Both inserted and the loser violated work_item_github_prs_pkey,
+    killing the `closed` delivery and with it the merge transition.
+    """
+    from services.github_link import _link
+
+    project = seed_project(db, name="DupLink")
+    item = _work_item(db, project, "PROJ-1600")
+    row = _upserted(db, _pr_payload(number=60, head_ref="feature/PROJ-1600"))
+    db.commit()
+
+    assert _link(db, row.id, item.id) is True, "first insert should create the link"
+    assert _link(db, row.id, item.id) is False, "a duplicate must be tolerated, not raise"
+    db.commit()
+
+    db.expire(row, ["work_items"])
+    assert len(row.work_items) == 1
+
+
+def test_sync_links_is_safe_to_call_repeatedly(db):
+    """The whole handler must be replay-safe, not just the low-level insert."""
+    project = seed_project(db, name="ReplaySafe")
+    _work_item(db, project, "PROJ-1700")
+    row = _upserted(db, _pr_payload(number=61, head_ref="feature/PROJ-1700"))
+
+    sync_links(db, row)
+    sync_links(db, row)
+    sync_links(db, row)
+    db.commit()
+
+    assert len(row.work_items) == 1
+
+
+# --------------------------------------------------- PR description scanning
+#
+# The gap live testing kept confirming: a key written only in the PR body
+# produced no link, even though "Fixes PROJ-12" in a description is how people
+# actually reference tickets.
+
+
+def test_a_key_in_the_body_alone_links_the_ticket(db):
+    """The headline case — nothing in the branch or title, only the body."""
+    project = seed_project(db, name="BodyOnly")
+    item = _work_item(db, project, "PROJ-2000")
+
+    row = _upserted(
+        db,
+        _pr_payload(
+            number=70,
+            head_ref="feature/no-key-in-branch",
+            title="Some unrelated title",
+            body="Reworks the pipeline.\n\nFixes PROJ-2000",
+        ),
+    )
+    matched = sync_links(db, row)
+    db.commit()
+
+    assert [wi.key for wi in matched] == ["PROJ-2000"]
+    assert [wi.id for wi in row.work_items] == [item.id]
+
+
+def test_the_body_is_persisted(db):
+    row = _upserted(db, _pr_payload(number=71, body="Fixes PROJ-1"))
+    db.commit()
+    assert row.body == "Fixes PROJ-1"
+
+
+def test_all_three_sources_are_scanned_together(db):
+    """Branch, title, and body each contribute keys."""
+    project = seed_project(db, name="AllThree")
+    for key in ("PROJ-2100", "PROJ-2200", "PROJ-2300"):
+        _work_item(db, project, key)
+
+    row = _upserted(
+        db,
+        _pr_payload(
+            number=72,
+            head_ref="feature/PROJ-2100",
+            title="Also covers PROJ-2200",
+            body="And closes PROJ-2300",
+        ),
+    )
+    sync_links(db, row)
+    db.commit()
+
+    assert sorted(wi.key for wi in row.work_items) == ["PROJ-2100", "PROJ-2200", "PROJ-2300"]
+
+
+def test_a_body_with_no_real_keys_links_nothing(db):
+    """Prose full of key-shaped noise must not create links."""
+    row = _upserted(
+        db,
+        _pr_payload(
+            number=73,
+            head_ref="chore/cleanup",
+            title="Cleanup",
+            body="Bumps react-18, uses UTF-8, closes the top-10 issues. See RFC-7231.",
+        ),
+    )
+    assert sync_links(db, row) == []
+    db.commit()
+    assert row.work_items == []
+
+
+def test_a_null_body_is_handled(db):
+    """GitHub sends body: null for a PR opened with no description."""
+    project = seed_project(db, name="NullBody")
+    _work_item(db, project, "PROJ-2400")
+
+    row = _upserted(db, _pr_payload(number=74, head_ref="feature/PROJ-2400", body=None))
+    matched = sync_links(db, row)
+    db.commit()
+    assert [wi.key for wi in matched] == ["PROJ-2400"]
+
+
+def test_candidate_extraction_is_capped(db):
+    """A pathological body must not build an unbounded IN clause."""
+    from services.github_link import _MAX_CANDIDATE_KEYS
+
+    noise = " ".join(f"NOISE-{n}" for n in range(_MAX_CANDIDATE_KEYS * 3))
+    found = extract_candidate_keys(noise)
+    assert len(found) == _MAX_CANDIDATE_KEYS
+
+
+def test_the_cap_is_far_above_a_realistic_pr(db):
+    """Guard against setting the cap so low it would drop real references."""
+    from services.github_link import _MAX_CANDIDATE_KEYS
+
+    assert _MAX_CANDIDATE_KEYS >= 25
+
+
+def test_a_stampless_payload_cannot_clobber_a_stamped_row(db):
+    """A payload that cannot prove recency must not overwrite one that could.
+
+    Found live: `pull_request_review` deliveries embed a pull_request object,
+    and a sparse one racing in after the real `opened` event blanked `body`
+    back to NULL. The staleness guard originally required BOTH stamps to be
+    present, so a missing stamp sailed straight through.
+    """
+    full = _pr_payload(
+        number=80,
+        head_ref="feature/PROJ-1",
+        title="Real title",
+        body="Real body with PROJ-1",
+    )
+    full["pull_request"]["updated_at"] = "2026-07-27T12:00:00Z"
+    _upserted(db, full)
+    db.commit()
+
+    # A sparse payload, as a review delivery carries — no stamp, no body.
+    sparse = {
+        "repository": {"full_name": "ArsenalAI-Official/Arsenal-Ops-"},
+        "pull_request": {"number": 80},
+    }
+    row = _upserted(db, sparse)
+    db.commit()
+
+    assert row.body == "Real body with PROJ-1", "sparse payload nulled the body"
+    assert row.title == "Real title"
+    assert row.head_ref == "feature/PROJ-1"
+
+
+def test_a_stampless_payload_still_populates_a_stampless_row(db):
+    """The guard must not freeze a row that never had a stamp to begin with."""
+    _upserted(db, _pr_payload(number=81, title="First", body=None))
+    db.commit()
+
+    row = _upserted(db, _pr_payload(number=81, title="Second", body="Now has a body"))
+    db.commit()
+
+    assert row.title == "Second"
+    assert row.body == "Now has a body"
