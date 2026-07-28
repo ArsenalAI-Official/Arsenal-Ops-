@@ -8,8 +8,8 @@ guarantees — only the trigger differs.
 Destination
 ===========
 One run targets exactly ONE of two destinations — a hard either/or
-decided by whether a QuickBooks Time token is configured on the
-integration row:
+decided by whether the `QBTIME_ACCESS_TOKEN` env var is set on the
+server (server-configured, like the Google Calendar service account):
 
 - **QBO TimeActivity** (default): hours land in QBO time tracking, the
   accounting side. `_run_inside_lock`.
@@ -82,7 +82,7 @@ from models.time_entry import TimeEntry
 from models.work_item import WorkItem
 from models.workforce_integration import WorkforceIntegration
 from services.workforce_clients import refresh_quietly as refresh_clients_quietly
-from services.workforce_crypto import WorkforceCryptoCorrupted, decrypt
+from services.workforce_crypto import WorkforceCryptoCorrupted
 from services.workforce_oauth import WorkforceOAuthError
 from services.workforce_qb_client import (
     QBApiError,
@@ -104,6 +104,7 @@ from services.workforce_qbtime_client import (
     create_timesheets,
     fetch_qbtime_jobcodes,
     fetch_qbtime_users,
+    token_from_env,
 )
 from services.workforce_qbtime_client import (
     connection_pool as qbtime_connection_pool,
@@ -372,22 +373,24 @@ def run_workforce_sync(
             "reason": "Another sync is already running. The running run will email its result when it finishes.",
         }
 
-    # Destination switch — a HARD either/or. A configured QB Time token
-    # routes the ENTIRE run to QB Time (timesheets employees see in the
-    # Workforce portal); otherwise the run posts QBO TimeActivity as
-    # before. Never both: QB Time exports approved time into QBO on its
-    # own, so dual-writing would double every hour in the books.
-    qbtime_mode = bool(integration.qbtime_token_ciphertext)
+    # Destination switch — a HARD either/or. A QB Time token in the env
+    # (`QBTIME_ACCESS_TOKEN`) routes the ENTIRE run to QB Time (timesheets
+    # employees see in the Workforce portal); otherwise the run posts QBO
+    # TimeActivity as before. Never both: QB Time exports approved time
+    # into QBO on its own, so dual-writing would double every hour in the
+    # books.
+    qbtime_token = token_from_env()
 
     try:
         # One keep-alive httpx client for the whole run — the push loop
         # makes many serial API calls, so pooling avoids a fresh TLS
         # handshake each time. Bounded to this block; closed on exit.
-        if qbtime_mode:
+        if qbtime_token:
             with qbtime_connection_pool():
                 return _run_inside_lock_qbtime(
                     db,
                     integration,
+                    token=qbtime_token,
                     window_start=window_start,
                     window_end=window_end,
                     batch_cap=batch_cap,
@@ -405,35 +408,28 @@ def run_workforce_sync(
                 base_result=base_result,
             )
     except WorkforceCryptoCorrupted:
-        # decrypt() raises this when stored credentials can't be decrypted
-        # (WORKFORCE_TOKEN_ENCRYPTION_KEY rotated or ciphertext corrupted) —
-        # via ensure_fresh_access_token in QBO mode, or the token decrypt in
-        # QB Time mode. It isn't a QB/OAuth error, so without this it would
-        # escape run_workforce_sync, bypass _finalize, and leave
-        # last_sync_status stale with no actionable message.
+        # ensure_fresh_access_token → decrypt() raises this when the stored
+        # QBO tokens can't be decrypted (WORKFORCE_TOKEN_ENCRYPTION_KEY
+        # rotated or ciphertext corrupted). Only the QBO path decrypts —
+        # the QB Time token comes straight from the env. It isn't a
+        # QB/OAuth error, so without this it would escape
+        # run_workforce_sync, bypass _finalize, and leave last_sync_status
+        # stale with no actionable message.
         logger.error(
             "[workforce_sync] %s: stored credentials could not be decrypted "
             "(encryption key rotated?)",
             triggered_by,
         )
-        if qbtime_mode:
-            reason = (
-                "The stored QuickBooks Time token could not be decrypted (the "
-                "encryption key may have been rotated). Remove and re-paste the "
-                "token in Admin → Integrations."
-            )
-        else:
-            reason = (
-                "QuickBooks reconnection required: the stored credentials could "
-                "not be decrypted (the encryption key may have been rotated). "
-                "Disconnect and reconnect QuickBooks in Admin → Integrations."
-            )
         return _finalize(
             db,
             integration,
             base_result,
             status="error",
-            reason=reason,
+            reason=(
+                "QuickBooks reconnection required: the stored credentials could "
+                "not be decrypted (the encryption key may have been rotated). "
+                "Disconnect and reconnect QuickBooks in Admin → Integrations."
+            ),
             triggered_by=triggered_by,
         )
     finally:
@@ -727,6 +723,7 @@ def _run_inside_lock_qbtime(
     db: Session,
     integration: WorkforceIntegration,
     *,
+    token: str,
     window_start: date,
     window_end: date,
     batch_cap: int,
@@ -750,11 +747,10 @@ def _run_inside_lock_qbtime(
     - Writes are batched (up to 50 per request) because QB Time's rate
       limit is 300 calls per 5 minutes — per-entry posting would burn
       the budget ~50× faster for no benefit.
-    """
-    # Raises WorkforceCryptoCorrupted → mapped to an actionable error by
-    # the caller, same as a QBO-side decrypt failure.
-    token = decrypt(integration.qbtime_token_ciphertext or "")
 
+    `token` is the env-sourced QB Time credential (the caller already
+    checked it's set — its presence is what selected this flavor).
+    """
     # 1) Build the email → QB Time user id map once per run.
     try:
         user_map = fetch_qbtime_users(token)
@@ -765,8 +761,9 @@ def _run_inside_lock_qbtime(
             base_result,
             status="error",
             reason=(
-                "QuickBooks Time rejected the stored token (revoked or expired). "
-                "Remove and re-paste a fresh token in Admin → Integrations."
+                "QuickBooks Time rejected the configured token (revoked or "
+                "expired). Mint a fresh one under Feature Add-ons → API in QB "
+                "Time and update the QBTIME_ACCESS_TOKEN env var on the server."
             ),
             triggered_by=triggered_by,
         )
@@ -900,9 +897,10 @@ def _run_inside_lock_qbtime(
                 {**base_result, "synced": synced, "failed": failed, "skipped": skipped},
                 status="error",
                 reason=(
-                    "QuickBooks Time rejected the stored token mid-sync (revoked "
-                    "or expired). Remove and re-paste a fresh token in Admin → "
-                    "Integrations, then run Sync Now again."
+                    "QuickBooks Time rejected the configured token mid-sync "
+                    "(revoked or expired). Mint a fresh one under Feature "
+                    "Add-ons → API in QB Time, update the QBTIME_ACCESS_TOKEN "
+                    "env var on the server, then run Sync Now again."
                 ),
                 triggered_by=triggered_by,
             )

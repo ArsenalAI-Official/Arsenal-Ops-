@@ -10,8 +10,10 @@ the other, never both.
 
 Public surfaces (mirroring the QBO client's layout):
 
-- **Verification:** `verify_token` — live GET /current_user, used by the
-  admin endpoint to validate a pasted token before storing it.
+- **Configuration:** `token_from_env` — the QB Time credential lives in
+  the `QBTIME_ACCESS_TOKEN` env var, same server-configured model as the
+  Google Calendar service account (no connect flow, no DB storage). Its
+  presence is also the sync's destination switch.
 - **Discovery:** `fetch_qbtime_users` (email → user id) and
   `fetch_qbtime_jobcodes` (name → jobcode id). Jobcodes are QB Time's
   "what you worked on"; with the QB Time ↔ QBO link active, QBO
@@ -24,9 +26,8 @@ Public surfaces (mirroring the QBO client's layout):
 
 Auth model: unlike QBO's OAuth dance, QB Time uses a static bearer token
 the QB admin mints in the QB Time UI (Feature Add-ons → API → Add a new
-application). The token carries that admin's permissions; storage is
-encrypted via `workforce_crypto` and the plaintext never leaves the
-backend.
+application). The token carries that admin's permissions — treat the env
+var like a password.
 
 Rate limits: 300 requests per 5 minutes per token; 429 on excess. Same
 posture as the QBO client — surface a typed rate-limit error so the sync
@@ -188,35 +189,20 @@ def _paginate(path: str, token: str, params: dict[str, Any], result_key: str) ->
         page += 1
 
 
-# ── Verification ─────────────────────────────────────────────────────────
+# ── Configuration ────────────────────────────────────────────────────────
+
+TOKEN_ENV_VAR = "QBTIME_ACCESS_TOKEN"
 
 
-def verify_token(token: str) -> str:
-    """Validate a QB Time token with a live GET /current_user call.
+def token_from_env() -> str | None:
+    """The QB Time bearer token, or None when not configured.
 
-    Returns a human-readable label for the identity the token acts as —
-    "First Last (email)" — which the Integrations card displays so the
-    admin can confirm the token belongs to the right QB Time admin.
-
-    Raises QBTimeAuthError for a bad token, QBTimeApiError for anything
-    else (network, outage, unexpected payload).
+    A set-but-empty env var (docker-compose `KEY=${KEY:-}` rows) counts
+    as not configured. The token's presence is the sync's destination
+    switch, so this is THE single source of truth for "is QB Time on".
     """
-    payload = _request("GET", "/current_user", token)
-
-    # Response shape: {"results": {"users": {"<id>": {...}}}} — a map with
-    # exactly one entry for the token's owner.
-    users = (payload.get("results") or {}).get("users") or {}
-    user = next(iter(users.values()), None)
-    if not isinstance(user, dict):
-        raise QBTimeApiError("QuickBooks Time /current_user response had no user payload.")
-
-    first = (user.get("first_name") or "").strip()
-    last = (user.get("last_name") or "").strip()
-    email = (user.get("email") or "").strip()
-    name = " ".join(part for part in (first, last) if part)
-    if name and email:
-        return f"{name} ({email})"
-    return name or email or "QuickBooks Time user"
+    raw = (os.getenv(TOKEN_ENV_VAR) or "").strip()
+    return raw or None
 
 
 # ── Discovery ────────────────────────────────────────────────────────────

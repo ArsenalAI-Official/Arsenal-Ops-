@@ -62,23 +62,11 @@ class WorkforceIntegration(Base):
     service_item_id: Mapped[str | None] = mapped_column(String(64))
     service_item_name: Mapped[str | None] = mapped_column(String(255))
 
-    # ── QuickBooks Time (Workforce-visibility phase) ─────────────────────
-    # Static bearer token for the QuickBooks Time API (rest.tsheets.com),
-    # minted by the QB admin via Feature Add-ons → API. It carries that
-    # admin's permissions, so it's ENCRYPTED at rest like the OAuth tokens
-    # above. When set, the sync targets QB Time INSTEAD of QBO TimeActivity
-    # — never both: QB Time exports approved time into QBO on its own, so
-    # dual-writing would double every hour in the books.
-    qbtime_token_ciphertext: Mapped[str | None] = mapped_column(Text)
-
-    # Display label from the token-verification call (GET /current_user),
-    # e.g. "Sahil Fayaz (sahil@arsenalai.com)". Shown on the Integrations
-    # card so the admin can see which QB Time identity the token acts as.
-    qbtime_account_label: Mapped[str | None] = mapped_column(String(255))
-    qbtime_connected_at: Mapped[datetime | None] = mapped_column(DateTime)
-    qbtime_connected_by_user_id: Mapped[int | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL")
-    )
+    # NOTE: the QuickBooks Time credential deliberately does NOT live on
+    # this row. It's a server-configured env var (`QBTIME_ACCESS_TOKEN`,
+    # see services/workforce_qbtime_client.token_from_env) — the same
+    # model as the Google Calendar service account. Its presence is the
+    # sync's destination switch (QB Time timesheets vs QBO TimeActivity).
 
     # Audit — who connected, when.
     connected_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -126,13 +114,6 @@ class WorkforceIntegration(Base):
             "last_sync_error": self.last_sync_error,
             "last_synced_count": self.last_synced_count,
             "last_failed_count": self.last_failed_count,
-            # QB Time: expose only "is it configured" + display metadata.
-            # The token ciphertext never leaves the server, same rule as
-            # the OAuth token columns above.
-            "qbtime_configured": bool(self.qbtime_token_ciphertext),
-            "qbtime_account_label": self.qbtime_account_label,
-            "qbtime_connected_at": _iso_utc(self.qbtime_connected_at),
-            "qbtime_connected_by_user_id": self.qbtime_connected_by_user_id,
         }
 
 

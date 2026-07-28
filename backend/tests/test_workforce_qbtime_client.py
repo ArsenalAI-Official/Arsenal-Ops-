@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from services.workforce_qbtime_client import (
+    TOKEN_ENV_VAR,
     ManualTimesheet,
     QBTimeApiError,
     QBTimeAuthError,
@@ -20,7 +21,7 @@ from services.workforce_qbtime_client import (
     create_timesheets,
     fetch_qbtime_jobcodes,
     fetch_qbtime_users,
-    verify_token,
+    token_from_env,
 )
 
 TOKEN = "S.test-token"
@@ -30,34 +31,29 @@ def pooled_client(handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_verify_token_returns_identity_label():
+def test_token_from_env_states(monkeypatch):
+    monkeypatch.delenv(TOKEN_ENV_VAR, raising=False)
+    assert token_from_env() is None
+
+    # Set-but-empty (docker-compose `KEY=${KEY:-}` rows) is NOT configured.
+    monkeypatch.setenv(TOKEN_ENV_VAR, "   ")
+    assert token_from_env() is None
+
+    monkeypatch.setenv(TOKEN_ENV_VAR, f"  {TOKEN}  ")
+    assert token_from_env() == TOKEN
+
+
+def test_requests_carry_bearer_token():
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["auth"] = request.headers.get("Authorization")
-        seen["path"] = request.url.path
-        return httpx.Response(
-            200,
-            json={
-                "results": {
-                    "users": {
-                        "42": {
-                            "id": 42,
-                            "first_name": "Sahil",
-                            "last_name": "Fayaz",
-                            "email": "sahil.fayaz@arsenalai.com",
-                        }
-                    }
-                }
-            },
-        )
+        return httpx.Response(200, json={"results": {"users": {}}, "more": False})
 
     with connection_pool(pooled_client(handler)):
-        label = verify_token(TOKEN)
+        fetch_qbtime_users(TOKEN)
 
-    assert label == "Sahil Fayaz (sahil.fayaz@arsenalai.com)"
     assert seen["auth"] == f"Bearer {TOKEN}"
-    assert seen["path"].endswith("/current_user")
 
 
 def test_bad_token_maps_to_auth_error():
@@ -65,7 +61,7 @@ def test_bad_token_maps_to_auth_error():
         return httpx.Response(401, json={"error": "invalid token"})
 
     with connection_pool(pooled_client(handler)), pytest.raises(QBTimeAuthError):
-        verify_token(TOKEN)
+        fetch_qbtime_users(TOKEN)
 
 
 def test_rate_limit_maps_to_typed_error():

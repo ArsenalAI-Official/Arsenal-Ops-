@@ -3,11 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useCalendarSync } from '../hooks/useCalendarSync';
-import {
-  useQbTimeToken,
-  useRefreshWorkforceClients,
-  useWorkforceAdmin,
-} from '../hooks/useWorkforceAdmin';
+import { useRefreshWorkforceClients, useWorkforceAdmin } from '../hooks/useWorkforceAdmin';
 import IntegrationsTab from '../tabs/IntegrationsTab';
 
 // Maps the `?workforce=...` query params the OAuth callback redirects back
@@ -60,7 +56,6 @@ export default function IntegrationsContainer() {
   const { confirm, confirmDialog } = useConfirm();
   const { statusQuery, connectMutation, disconnectMutation, syncMutation } = useWorkforceAdmin();
   const refreshClientsMutation = useRefreshWorkforceClients();
-  const { saveMutation: saveQbTimeToken, removeMutation: removeQbTimeToken } = useQbTimeToken();
   const { statusQuery: calendarStatusQuery, syncMutation: calendarSyncMutation } =
     useCalendarSync();
 
@@ -81,21 +76,6 @@ export default function IntegrationsContainer() {
   // Force-sync gates behind a confirm: with dev Submit & Sync as the
   // primary path, this button is a safety net for stragglers and a
   // careless click would push hours devs haven't reviewed yet.
-  // Removing the token stops the sync from targeting QB Time (hours fall
-  // back to QBO time tracking) — recoverable by re-pasting, but worth a
-  // beat of confirmation since it changes where the next run writes.
-  const handleRemoveQbTimeToken = async () => {
-    const ok = await confirm({
-      title: 'Remove the QuickBooks Time token?',
-      description:
-        'Future syncs will write to QuickBooks Online time tracking instead of QuickBooks Time, so employees stop seeing new hours in the Workforce portal. You can re-paste a token any time.',
-      confirmText: 'Remove token',
-      destructive: true,
-    });
-    if (!ok) return;
-    removeQbTimeToken.mutate();
-  };
-
   const handleForceSync = async () => {
     const ok = await confirm({
       title: 'Force-sync unsubmitted hours?',
@@ -124,10 +104,7 @@ export default function IntegrationsContainer() {
         onDisconnect={handleDisconnect}
         onSync={handleForceSync}
         onRefreshClients={() => refreshClientsMutation.mutate()}
-        isSavingQbTimeToken={saveQbTimeToken.isPending}
-        isRemovingQbTimeToken={removeQbTimeToken.isPending}
-        onSaveQbTimeToken={(token) => saveQbTimeToken.mutate(token)}
-        onRemoveQbTimeToken={handleRemoveQbTimeToken}
+        qbtimeConfigured={status?.qbtime_configured ?? false}
         calendarLoading={calendarStatusQuery.isLoading}
         calendarStatus={calendarStatusQuery.data ?? null}
         isCalendarSyncing={calendarSyncMutation.isPending}

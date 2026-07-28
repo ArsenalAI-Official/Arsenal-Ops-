@@ -52,7 +52,6 @@ from services.workforce_crypto import (
     WorkforceCryptoCorrupted,
     WorkforceCryptoNotConfigured,
     decrypt,
-    encrypt,
 )
 from services.workforce_oauth import (
     WorkforceOAuthError,
@@ -67,11 +66,7 @@ from services.workforce_qb_client import (
     fetch_company_info,
     resolve_service_item,
 )
-from services.workforce_qbtime_client import (
-    QBTimeApiError,
-    QBTimeAuthError,
-    verify_token,
-)
+from services.workforce_qbtime_client import token_from_env as qbtime_token_from_env
 from services.workforce_sync import is_sync_in_progress, run_workforce_sync
 from services.workforce_sync_notify import send_sync_notification
 from time_utils import utcnow
@@ -201,6 +196,12 @@ class StatusResponse(BaseModel):
     connected: bool
     # Populated only when connected; see WorkforceIntegration.to_safe_dict().
     integration: dict | None = None
+    # Whether the QuickBooks Time token env var (`QBTIME_ACCESS_TOKEN`) is
+    # set on the server. Server-configured like the Google Calendar
+    # service account — no connect flow, the card just reports the state.
+    # When true, the sync writes QB Time timesheets instead of QBO
+    # TimeActivity (see services/workforce_sync).
+    qbtime_configured: bool = False
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────
@@ -218,9 +219,14 @@ def get_status(db: Session = Depends(get_db)) -> StatusResponse:
     never reveals encrypted tokens to the client.
     """
     integration = db.query(WorkforceIntegration).first()
+    qbtime_configured = qbtime_token_from_env() is not None
     if not integration:
-        return StatusResponse(connected=False)
-    return StatusResponse(connected=True, integration=integration.to_safe_dict())
+        return StatusResponse(connected=False, qbtime_configured=qbtime_configured)
+    return StatusResponse(
+        connected=True,
+        integration=integration.to_safe_dict(),
+        qbtime_configured=qbtime_configured,
+    )
 
 
 @router.post("/connect", response_model=ConnectResponse)
@@ -518,114 +524,6 @@ def disconnect(db: Session = Depends(get_db)):
         logger.warning("Workforce client cache clear after disconnect failed: %s", e)
 
     return {"disconnected": True}
-
-
-# ── QuickBooks Time token (Workforce-visibility phase) ───────────────────
-
-
-class QBTimeTokenRequest(BaseModel):
-    token: str
-
-
-class QBTimeConfigureResponse(BaseModel):
-    configured: bool
-    # Who the token acts as, from the live verification call. Null after
-    # a DELETE (nothing configured).
-    account_label: str | None = None
-
-
-@router.put("/qbtime/token", response_model=QBTimeConfigureResponse)
-def set_qbtime_token(
-    payload: QBTimeTokenRequest,
-    current_user: User = Depends(require_capability("admin.workforce_connect")),
-    db: Session = Depends(get_db),
-) -> QBTimeConfigureResponse:
-    """Store the QuickBooks Time API token — verified live, encrypted at rest.
-
-    The token is validated with a real GET /current_user round-trip BEFORE
-    anything is persisted, so a typo'd paste fails loudly here instead of
-    silently breaking the next sync run.
-
-    Requires the QBO integration row to exist first: the QB Time token
-    attaches to the singleton `WorkforceIntegration` row, and the sync's
-    client/jobcode mapping is seeded from the QBO link anyway. Note that
-    `/disconnect` deletes the whole row — QB Time config included — so a
-    QBO reconnect requires re-pasting the token.
-
-    Like every endpoint in this router: the token (plaintext or
-    ciphertext) is NEVER returned in any response.
-    """
-    token = payload.token.strip()
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Token must not be empty.",
-        )
-
-    integration = db.query(WorkforceIntegration).first()
-    if not integration:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "Connect QuickBooks Online first — the QuickBooks Time token "
-                "attaches to the existing integration."
-            ),
-        )
-
-    # Crypto preflight, same reasoning as /connect: fail before the
-    # network round-trip if we couldn't persist the result anyway.
-    try:
-        from services.workforce_crypto import _load_cipher
-
-        _load_cipher()
-    except WorkforceCryptoNotConfigured as e:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
-
-    try:
-        account_label = verify_token(token)
-    except QBTimeAuthError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "QuickBooks Time rejected this token. Mint a fresh one under "
-                "Feature Add-ons → API and paste it again."
-            ),
-        ) from e
-    except QBTimeApiError as e:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Couldn't verify the token with QuickBooks Time: {e}",
-        ) from e
-
-    integration.qbtime_token_ciphertext = encrypt(token)
-    integration.qbtime_account_label = account_label
-    integration.qbtime_connected_at = utcnow()
-    integration.qbtime_connected_by_user_id = current_user.id
-    db.commit()
-
-    return QBTimeConfigureResponse(configured=True, account_label=account_label)
-
-
-@router.delete("/qbtime/token", response_model=QBTimeConfigureResponse)
-def remove_qbtime_token(
-    _current_user: User = Depends(require_capability("admin.workforce_connect")),
-    db: Session = Depends(get_db),
-) -> QBTimeConfigureResponse:
-    """Remove the stored QB Time token (idempotent).
-
-    No upstream revoke exists for UI-minted QB Time tokens — the admin
-    deletes the application under Feature Add-ons → API to invalidate it
-    at Intuit. This endpoint only clears our encrypted copy, which is
-    enough to stop the sync from targeting QB Time.
-    """
-    integration = db.query(WorkforceIntegration).first()
-    if integration and integration.qbtime_token_ciphertext:
-        integration.qbtime_token_ciphertext = None
-        integration.qbtime_account_label = None
-        integration.qbtime_connected_at = None
-        integration.qbtime_connected_by_user_id = None
-        db.commit()
-    return QBTimeConfigureResponse(configured=False, account_label=None)
 
 
 # ── Customer picker + per-project link ───────────────────────────────────

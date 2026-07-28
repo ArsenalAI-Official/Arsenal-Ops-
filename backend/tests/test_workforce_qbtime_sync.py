@@ -2,10 +2,12 @@
 destination switch in `run_workforce_sync`.
 
 Reuses the domain-object helpers from `test_workforce_sync` (they only
-need a Session). The QB Time client functions and `decrypt` are mocked
-at their import site in `services.workforce_sync`; the QBO client's
-`post_time_activity` is patched to EXPLODE, which is the point — a run
-in QB Time mode must never touch the QBO write path.
+need a Session). The QB Time client functions are mocked at their import
+site in `services.workforce_sync`, the token comes from the
+`QBTIME_ACCESS_TOKEN` env var (set per-test — its presence IS the
+destination switch), and the QBO client's `post_time_activity` is
+patched to EXPLODE, which is the point — a run in QB Time mode must
+never touch the QBO write path.
 """
 
 from __future__ import annotations
@@ -59,19 +61,10 @@ def db():
         s.close()
 
 
-def _make_qbtime_integration(db):
-    """Connected QBO row WITH a QB Time token — flips the run into QB Time
-    mode. The ciphertext is a placeholder; `decrypt` is patched below."""
-    integration = _make_integration(db)
-    integration.qbtime_token_ciphertext = "ciphertext-qbtime"
-    integration.qbtime_account_label = "Admin (admin@arsenal.test)"
-    db.commit()
-    return integration
-
-
 @pytest.fixture
 def qbtime_doubles(monkeypatch):
-    """Patch the QB Time client + decrypt at the sync worker's import site.
+    """Patch the QB Time client at the sync worker's import site and set
+    the token env var (its presence flips the run into QB Time mode).
 
     `state` knobs:
       - users / jobcodes: the discovery maps
@@ -118,7 +111,7 @@ def qbtime_doubles(monkeypatch):
     def qbo_write_forbidden(*args, **kwargs):
         raise AssertionError("QBO post_time_activity must never run in QB Time mode")
 
-    monkeypatch.setattr("services.workforce_sync.decrypt", lambda ciphertext: "qbtime-token")
+    monkeypatch.setenv("QBTIME_ACCESS_TOKEN", "qbtime-token")
     monkeypatch.setattr("services.workforce_sync.fetch_qbtime_users", fake_users)
     monkeypatch.setattr("services.workforce_sync.fetch_qbtime_jobcodes", fake_jobcodes)
     monkeypatch.setattr("services.workforce_sync.create_timesheets", fake_create)
@@ -136,7 +129,7 @@ def _seed_week(db, *, hours=(4, 3)):
 
 def test_happy_path_pushes_batched_timesheets_and_never_touches_qbo(db, qbtime_doubles):
     entries, _dev, _project = _seed_week(db)
-    _make_qbtime_integration(db)
+    _make_integration(db)
 
     result = run_workforce_sync(db, today=SAT)
 
@@ -159,7 +152,8 @@ def test_happy_path_pushes_batched_timesheets_and_never_touches_qbo(db, qbtime_d
 
 
 def test_without_token_runs_qbo_mode(db, monkeypatch):
-    """No QB Time token → the run takes the QBO path (destination switch)."""
+    """No QB Time token in the env → the run takes the QBO path."""
+    monkeypatch.delenv("QBTIME_ACCESS_TOKEN", raising=False)
     _seed_week(db)
     _make_integration(db)
 
@@ -191,7 +185,7 @@ def test_entry_already_synced_to_qbo_is_not_repushed_to_qbtime(db, qbtime_double
     entries, _dev, _project = _seed_week(db)
     entries[0].workforce_entry_id = "QB-OLD-1"
     db.commit()
-    _make_qbtime_integration(db)
+    _make_integration(db)
 
     result = run_workforce_sync(db, today=SAT)
 
@@ -206,7 +200,7 @@ def test_entry_already_synced_to_qbtime_is_not_repushed(db, qbtime_doubles):
     entries, _dev, _project = _seed_week(db, hours=(4,))
     entries[0].qbtime_timesheet_id = 777
     db.commit()
-    _make_qbtime_integration(db)
+    _make_integration(db)
 
     result = run_workforce_sync(db, today=SAT)
 
@@ -216,7 +210,7 @@ def test_entry_already_synced_to_qbtime_is_not_repushed(db, qbtime_doubles):
 
 def test_unknown_email_is_skipped_with_reason(db, qbtime_doubles):
     _seed_week(db, hours=(2,))
-    _make_qbtime_integration(db)
+    _make_integration(db)
     qbtime_doubles["users"] = {"someone.else@arsenal.test": 999}
 
     result = run_workforce_sync(db, today=SAT)
@@ -228,7 +222,7 @@ def test_unknown_email_is_skipped_with_reason(db, qbtime_doubles):
 
 def test_missing_jobcode_is_skipped_with_reason(db, qbtime_doubles):
     _seed_week(db, hours=(2,))
-    _make_qbtime_integration(db)
+    _make_integration(db)
     qbtime_doubles["jobcodes"] = {"some other client": 1}
 
     result = run_workforce_sync(db, today=SAT)
@@ -240,7 +234,7 @@ def test_missing_jobcode_is_skipped_with_reason(db, qbtime_doubles):
 
 def test_per_item_rejection_counts_as_failure(db, qbtime_doubles):
     entries, _dev, _project = _seed_week(db)
-    _make_qbtime_integration(db)
+    _make_integration(db)
     qbtime_doubles["create_outcomes"] = [
         [
             TimesheetResult(ok=True, timesheet_id=1, status_code=200, message=""),
@@ -267,7 +261,7 @@ def test_rate_limit_mid_run_keeps_progress_and_reports_partial(db, qbtime_double
     # Chunk size 1 → two chunks for two entries; the second hits the limit.
     monkeypatch.setattr("services.workforce_sync.MAX_TIMESHEETS_PER_BATCH", 1)
     entries, _dev, _project = _seed_week(db)
-    _make_qbtime_integration(db)
+    _make_integration(db)
     qbtime_doubles["create_outcomes"] = [
         [TimesheetResult(ok=True, timesheet_id=42, status_code=200, message="")],
         QBTimeRateLimitError("QuickBooks Time rate limit hit (300 calls / 5 min).", 429),
@@ -288,7 +282,7 @@ def test_rate_limit_mid_run_keeps_progress_and_reports_partial(db, qbtime_double
 def test_auth_failure_mid_run_stops_with_repaste_guidance(db, qbtime_doubles, monkeypatch):
     monkeypatch.setattr("services.workforce_sync.MAX_TIMESHEETS_PER_BATCH", 1)
     _seed_week(db)
-    integration = _make_qbtime_integration(db)
+    integration = _make_integration(db)
     qbtime_doubles["create_outcomes"] = [
         [TimesheetResult(ok=True, timesheet_id=42, status_code=200, message="")],
         QBTimeAuthError("rejected", 401),
@@ -298,14 +292,14 @@ def test_auth_failure_mid_run_stops_with_repaste_guidance(db, qbtime_doubles, mo
 
     assert result["status"] == "error"
     assert result["synced"] == 1
-    assert "re-paste" in result["reason"]
+    assert "QBTIME_ACCESS_TOKEN" in result["reason"]
     db.refresh(integration)
     assert integration.last_sync_status == "error"
 
 
 def test_discovery_failure_is_a_clean_error(db, qbtime_doubles):
     _seed_week(db)
-    _make_qbtime_integration(db)
+    _make_integration(db)
     qbtime_doubles["users_raises"] = QBTimeApiError("boom", 500)
 
     result = run_workforce_sync(db, today=SAT)
@@ -318,7 +312,7 @@ def test_discovery_failure_is_a_clean_error(db, qbtime_doubles):
 def test_batch_level_api_error_fails_chunk_and_continues(db, qbtime_doubles, monkeypatch):
     monkeypatch.setattr("services.workforce_sync.MAX_TIMESHEETS_PER_BATCH", 1)
     entries, _dev, _project = _seed_week(db)
-    _make_qbtime_integration(db)
+    _make_integration(db)
     qbtime_doubles["create_outcomes"] = [
         QBTimeApiError("upstream 502", 502),
         [TimesheetResult(ok=True, timesheet_id=43, status_code=200, message="")],

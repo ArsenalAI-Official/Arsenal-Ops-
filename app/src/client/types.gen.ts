@@ -2040,30 +2040,6 @@ export type PulseOverridePayload = {
 };
 
 /**
- * QBTimeConfigureResponse
- */
-export type QbTimeConfigureResponse = {
-  /**
-   * Account Label
-   */
-  account_label?: string | null;
-  /**
-   * Configured
-   */
-  configured: boolean;
-};
-
-/**
- * QBTimeTokenRequest
- */
-export type QbTimeTokenRequest = {
-  /**
-   * Token
-   */
-  token: string;
-};
-
-/**
  * RebalanceSprintOut
  */
 export type RebalanceSprintOut = {
@@ -2533,6 +2509,10 @@ export type StatusResponse = {
   integration?: {
     [key: string]: unknown;
   } | null;
+  /**
+   * Qbtime Configured
+   */
+  qbtime_configured?: boolean;
 };
 
 /**
@@ -4218,50 +4198,6 @@ export type LinkProjectToClientApiAdminWorkforceProjectsProjectIdClientPutRespon
    */
   200: unknown;
 };
-
-export type RemoveQbtimeTokenApiAdminWorkforceQbtimeTokenDeleteData = {
-  body?: never;
-  path?: never;
-  query?: never;
-  url: '/api/admin/workforce/qbtime/token';
-};
-
-export type RemoveQbtimeTokenApiAdminWorkforceQbtimeTokenDeleteResponses = {
-  /**
-   * Successful Response
-   */
-  200: QbTimeConfigureResponse;
-};
-
-export type RemoveQbtimeTokenApiAdminWorkforceQbtimeTokenDeleteResponse =
-  RemoveQbtimeTokenApiAdminWorkforceQbtimeTokenDeleteResponses[keyof RemoveQbtimeTokenApiAdminWorkforceQbtimeTokenDeleteResponses];
-
-export type SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutData = {
-  body: QbTimeTokenRequest;
-  path?: never;
-  query?: never;
-  url: '/api/admin/workforce/qbtime/token';
-};
-
-export type SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError;
-};
-
-export type SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutError =
-  SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutErrors[keyof SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutErrors];
-
-export type SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutResponses = {
-  /**
-   * Successful Response
-   */
-  200: QbTimeConfigureResponse;
-};
-
-export type SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutResponse =
-  SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutResponses[keyof SetQbtimeTokenApiAdminWorkforceQbtimeTokenPutResponses];
 
 export type GetStatusApiAdminWorkforceStatusGetData = {
   body?: never;
