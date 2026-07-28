@@ -11544,6 +11544,107 @@
         ]
       }
     },
+    "/api/projects/{project_id}/github-invitations": {
+      "get": {
+        "description": "Every recorded invitation for a project, with its current status.\n\nSeparate from `github-status` (which returns counts) because the UI needs\nthe individual rows to offer a per-invitation Revoke action.",
+        "operationId": "list_github_invitations_api_projects__project_id__github_invitations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Github Invitations",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/github-invitations/{invitation_id}": {
+      "delete": {
+        "description": "Withdraw an outstanding GitHub repo invitation.\n\nGated on `project.tracker_write` rather than plain auth: revoking removes\nsomeone's repository access, which is a write action on the project's team,\nnot a read.\n\nOnly `pending` invitations can be revoked \u2014 an accepted one means the person\nis already a collaborator, and removing a collaborator is a deliberately\nseparate action rather than something a \"revoke\" button does by surprise.",
+        "operationId": "revoke_github_invitation_api_projects__project_id__github_invitations__invitation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Revoke Github Invitation",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/github-invite": {
       "post": {
         "description": "Send GitHub repository invitations to all project developers.\n\nCredential preference is App installation token > per-project PAT >\nGITHUB_TOKEN (see services/github_credentials). Every attempt is recorded\nin `github_invitations` and on the project activity feed, so pressing this\ntwice reports \"already invited\" rather than silently repeating a request\nwhose outcome was never stored. (requires auth)",

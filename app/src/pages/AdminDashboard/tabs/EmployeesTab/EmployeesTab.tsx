@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { EmployeeResponse } from '@/client';
 import EmployeeCapacityTable from './EmployeeCapacityTable';
 import EmployeeFilterBar from './EmployeeFilterBar';
+import GitHubActivityPanel from './GitHubActivityPanel';
 import TeamCapacityOverview from './TeamCapacityOverview';
 import { WEEKLY_CAPACITY_HRS } from './types';
 import type {
@@ -122,6 +123,8 @@ const EmployeesTab: React.FC<EmployeesTabProps> = ({
           onStatusFilterChange={setEmployeeStatusFilter}
         />
       )}
+
+      {employees.length > 0 && <GitHubActivityPanel />}
 
       <EmployeeFilterBar
         employeeSearch={employeeSearch}

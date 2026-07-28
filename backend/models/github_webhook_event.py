@@ -71,6 +71,12 @@ class GitHubWebhookEvent(Base):
 
     received_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Set by the retention sweep when `payload` was emptied. An explicit marker
+    # rather than inferring it from `payload == {}`: JSON equality is
+    # dialect-dependent, and without it every sweep re-selects and rewrites the
+    # same already-pruned rows forever. Doubles as forensics — "when did this
+    # payload get dropped?" is otherwise unanswerable.
+    payload_pruned_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
 
     __table_args__ = (
         # Supports the "what happened to this repo lately" and retry-sweep

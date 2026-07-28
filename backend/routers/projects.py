@@ -961,6 +961,78 @@ def send_github_invitations(
     }
 
 
+@router.get("/{project_id}/github-invitations")
+def list_github_invitations(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Every recorded invitation for a project, with its current status.
+
+    Separate from `github-status` (which returns counts) because the UI needs
+    the individual rows to offer a per-invitation Revoke action.
+    """
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    from services.github_invite import invitation_summary
+
+    return invitation_summary(db, project_id)
+
+
+@router.delete("/{project_id}/github-invitations/{invitation_id}")
+def revoke_github_invitation(
+    project_id: int,
+    invitation_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_capability("project.tracker_write")),
+):
+    """Withdraw an outstanding GitHub repo invitation.
+
+    Gated on `project.tracker_write` rather than plain auth: revoking removes
+    someone's repository access, which is a write action on the project's team,
+    not a read.
+
+    Only `pending` invitations can be revoked — an accepted one means the person
+    is already a collaborator, and removing a collaborator is a deliberately
+    separate action rather than something a "revoke" button does by surprise.
+    """
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    from models.github_invitation import GitHubInvitation
+    from services.github_credentials import resolve_service
+    from services.github_invite import revoke_invitation
+
+    invitation = (
+        db.query(GitHubInvitation)
+        .filter(
+            GitHubInvitation.id == invitation_id,
+            # Scoped to the project in the path so an id from another project
+            # cannot be revoked by guessing it.
+            GitHubInvitation.project_id == project_id,
+        )
+        .first()
+    )
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+
+    credential = resolve_service(db, invitation.repo_full_name, project.github_token)
+    result = revoke_invitation(
+        db,
+        invitation=invitation,
+        credential=credential,
+        actor_user_id=current_user.id,
+    )
+    if not result.get("success"):
+        # 409: the invitation exists but is not in a revocable state, or GitHub
+        # refused. Not a 400 — the request was well-formed.
+        raise HTTPException(status_code=409, detail=result.get("message", "Could not revoke."))
+    return {**result, "invitation": invitation.to_dict()}
+
+
 @router.get("/{project_id}/github-status")
 def check_github_status(
     project_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)

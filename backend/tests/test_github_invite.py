@@ -419,3 +419,131 @@ def test_revoking_without_a_github_id_marks_it_locally(db):
     result = revoke_invitation(db, invitation=row, credential=_credential([]))
     assert result["success"] is True
     assert row.status == INVITE_REVOKED
+
+
+# ------------------------------------------------------- retention sweep
+
+
+def _delivery(db, *, delivery_id: str, status: str, age_days: int, payload: dict | None = None):
+    from datetime import timedelta
+
+    from models.github_webhook_event import GitHubWebhookEvent
+    from time_utils import utcnow
+
+    row = GitHubWebhookEvent(
+        delivery_id=delivery_id,
+        event="push",
+        status=status,
+        payload=payload if payload is not None else {"commits": [{"id": "a" * 40}]},
+        received_at=utcnow() - timedelta(days=age_days),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def test_old_terminal_payloads_are_pruned_but_rows_survive(db):
+    """The audit trail is the point — drop the payload, keep the metadata."""
+    from models.github_webhook_event import STATUS_PROCESSED, GitHubWebhookEvent
+    from services.github_retention import prune_webhook_payloads
+
+    old = _delivery(db, delivery_id="r-old", status=STATUS_PROCESSED, age_days=120)
+
+    result = prune_webhook_payloads(db, days=90, failed_days=180)
+
+    assert result["pruned"] == 1
+    db.refresh(old)
+    assert old.payload == {}
+    assert db.query(GitHubWebhookEvent).filter_by(delivery_id="r-old").count() == 1
+    assert old.status == STATUS_PROCESSED, "metadata must be untouched"
+
+
+def test_recent_payloads_are_kept(db):
+    from models.github_webhook_event import STATUS_PROCESSED
+    from services.github_retention import prune_webhook_payloads
+
+    recent = _delivery(db, delivery_id="r-new", status=STATUS_PROCESSED, age_days=10)
+    assert prune_webhook_payloads(db, days=90, failed_days=180)["pruned"] == 0
+    db.refresh(recent)
+    assert recent.payload != {}
+
+
+def test_failed_payloads_get_a_longer_window(db):
+    """A failed delivery is the one you actually want to replay later."""
+    from models.github_webhook_event import STATUS_FAILED, STATUS_PROCESSED
+    from services.github_retention import prune_webhook_payloads
+
+    failed = _delivery(db, delivery_id="r-failed", status=STATUS_FAILED, age_days=120)
+    ok = _delivery(db, delivery_id="r-ok", status=STATUS_PROCESSED, age_days=120)
+
+    assert prune_webhook_payloads(db, days=90, failed_days=180)["pruned"] == 1
+    db.refresh(failed)
+    db.refresh(ok)
+    assert failed.payload != {}, "failed delivery pruned too early"
+    assert ok.payload == {}
+
+
+def test_received_deliveries_are_never_pruned(db):
+    """`received` means processing never completed — the payload is all we have."""
+    from models.github_webhook_event import STATUS_RECEIVED
+    from services.github_retention import prune_webhook_payloads
+
+    stranded = _delivery(db, delivery_id="r-stranded", status=STATUS_RECEIVED, age_days=999)
+    assert prune_webhook_payloads(db, days=1, failed_days=1)["pruned"] == 0
+    db.refresh(stranded)
+    assert stranded.payload != {}
+
+
+def test_dry_run_writes_nothing(db):
+    from models.github_webhook_event import STATUS_PROCESSED
+    from services.github_retention import prune_webhook_payloads
+
+    old = _delivery(db, delivery_id="r-dry", status=STATUS_PROCESSED, age_days=120)
+    result = prune_webhook_payloads(db, days=90, failed_days=180, dry_run=True)
+
+    assert result["would_prune"] == 1
+    assert result["pruned"] == 0
+    db.refresh(old)
+    assert old.payload != {}
+
+
+def test_a_second_sweep_is_a_noop(db):
+    """Already-pruned rows must not be rewritten on every run."""
+    from models.github_webhook_event import STATUS_PROCESSED
+    from services.github_retention import prune_webhook_payloads
+
+    _delivery(db, delivery_id="r-twice", status=STATUS_PROCESSED, age_days=120)
+    assert prune_webhook_payloads(db, days=90, failed_days=180)["pruned"] == 1
+    assert prune_webhook_payloads(db, days=90, failed_days=180)["pruned"] == 0
+
+
+def test_retention_windows_come_from_the_environment(monkeypatch):
+    from services.github_retention import failed_retention_days, retention_days
+
+    monkeypatch.setenv("GITHUB_PAYLOAD_RETENTION_DAYS", "30")
+    monkeypatch.setenv("GITHUB_FAILED_PAYLOAD_RETENTION_DAYS", "60")
+    assert retention_days() == 30
+    assert failed_retention_days() == 60
+
+
+@pytest.mark.parametrize("bad", ["not-a-number", "0", "-5"])
+def test_a_nonsense_retention_window_falls_back_to_the_default(monkeypatch, bad):
+    """A typo in env must not silently prune everything."""
+    from services.github_retention import DEFAULT_RETENTION_DAYS, retention_days
+
+    monkeypatch.setenv("GITHUB_PAYLOAD_RETENTION_DAYS", bad)
+    assert retention_days() == DEFAULT_RETENTION_DAYS
+
+
+def test_pruning_records_when_it_happened(db):
+    """The marker is both the skip-guard and the forensic record."""
+    from models.github_webhook_event import STATUS_PROCESSED
+    from services.github_retention import prune_webhook_payloads
+
+    row = _delivery(db, delivery_id="r-marked", status=STATUS_PROCESSED, age_days=120)
+    assert row.payload_pruned_at is None
+
+    prune_webhook_payloads(db, days=90, failed_days=180)
+    db.refresh(row)
+    assert row.payload_pruned_at is not None

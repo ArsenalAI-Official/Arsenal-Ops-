@@ -1066,6 +1066,46 @@ def run_migrations():
         except Exception as e:
             print(f"[MIGRATION ERROR] github_pull_requests.body: {e}")
 
+        # Migration: Add payload_pruned_at to github_webhook_events.
+        #
+        # Marks rows whose payload the retention sweep emptied. Without it the
+        # sweep cannot tell an already-pruned row from a fresh one (JSON
+        # equality is dialect-dependent) and rewrites the same rows every run.
+        try:
+            result = conn.execute(
+                text("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_name = 'github_webhook_events'
+                  AND column_name = 'payload_pruned_at'
+            """)
+            )
+            if not result.fetchone():
+                table_exists = conn.execute(
+                    text("""
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_name = 'github_webhook_events'
+                """)
+                ).fetchone()
+                if table_exists:
+                    print("[MIGRATION] Adding payload_pruned_at to github_webhook_events...")
+                    conn.execute(
+                        text(
+                            "ALTER TABLE github_webhook_events "
+                            "ADD COLUMN payload_pruned_at TIMESTAMP"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_github_webhook_events_payload_pruned_at "
+                            "ON github_webhook_events(payload_pruned_at)"
+                        )
+                    )
+                    conn.commit()
+                    print("[MIGRATION] github_webhook_events.payload_pruned_at added!")
+        except Exception as e:
+            print(f"[MIGRATION ERROR] github_webhook_events.payload_pruned_at: {e}")
+
 
 SYSTEM_ROLES: list[tuple[str, str, list[str]]] = [
     ("admin", "Full system access", ["*"]),

@@ -6728,6 +6728,69 @@ export type DownloadProjectFileApiProjectsProjectIdFilesFileIdDownloadGetRespons
   200: unknown;
 };
 
+export type ListGithubInvitationsApiProjectsProjectIdGithubInvitationsGetData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: number;
+  };
+  query?: never;
+  url: '/api/projects/{project_id}/github-invitations';
+};
+
+export type ListGithubInvitationsApiProjectsProjectIdGithubInvitationsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type ListGithubInvitationsApiProjectsProjectIdGithubInvitationsGetError =
+  ListGithubInvitationsApiProjectsProjectIdGithubInvitationsGetErrors[keyof ListGithubInvitationsApiProjectsProjectIdGithubInvitationsGetErrors];
+
+export type ListGithubInvitationsApiProjectsProjectIdGithubInvitationsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: unknown;
+};
+
+export type RevokeGithubInvitationApiProjectsProjectIdGithubInvitationsInvitationIdDeleteData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: number;
+    /**
+     * Invitation Id
+     */
+    invitation_id: number;
+  };
+  query?: never;
+  url: '/api/projects/{project_id}/github-invitations/{invitation_id}';
+};
+
+export type RevokeGithubInvitationApiProjectsProjectIdGithubInvitationsInvitationIdDeleteErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type RevokeGithubInvitationApiProjectsProjectIdGithubInvitationsInvitationIdDeleteError =
+  RevokeGithubInvitationApiProjectsProjectIdGithubInvitationsInvitationIdDeleteErrors[keyof RevokeGithubInvitationApiProjectsProjectIdGithubInvitationsInvitationIdDeleteErrors];
+
+export type RevokeGithubInvitationApiProjectsProjectIdGithubInvitationsInvitationIdDeleteResponses =
+  {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+  };
+
 export type SendGithubInvitationsApiProjectsProjectIdGithubInvitePostData = {
   body?: never;
   path: {
