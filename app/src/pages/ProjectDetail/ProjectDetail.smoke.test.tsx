@@ -146,8 +146,10 @@ describe('ProjectDetail smoke', () => {
 
     // Header renders the project name once the project query resolves.
     expect(await screen.findByRole('heading', { name: 'Test Project' })).toBeInTheDocument();
-    // Tab strip is populated from the registry (admin sees every tab).
-    expect(screen.getByRole('button', { name: /overview/i })).toBeInTheDocument();
+    // Tab strip is populated from the registry (admin sees every tab). Anchor
+    // the Overview tab name — the collapsible "Project Overview" section header
+    // is also a button and would otherwise match a loose /overview/i.
+    expect(screen.getByRole('button', { name: /^overview$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /project tracker/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /timeline/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /activity/i })).toBeInTheDocument();
@@ -155,10 +157,16 @@ describe('ProjectDetail smoke', () => {
 
   it('renders Overview content (PRD summary) once all hub data resolves', async () => {
     installProjectDetailHandlers(seededProject());
-    renderProjectDetail();
+    const { user } = renderProjectDetail();
 
     // hubLoading gates the Overview body behind ALL hub queries; once they
-    // resolve the PRD summary from the seeded analysis appears.
+    // resolve the Project Overview section header appears. Its body is
+    // collapsed by default (the full analysis is long), so the summary only
+    // renders after expanding.
+    const toggle = await screen.findByRole('button', { name: /project overview/i });
+    expect(screen.queryByText('A seeded PRD summary for the smoke test.')).toBeNull();
+
+    await user.click(toggle);
     expect(await screen.findByText('A seeded PRD summary for the smoke test.')).toBeInTheDocument();
   });
 

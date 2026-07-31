@@ -227,6 +227,104 @@ describe('useProjectDetailData data contract', () => {
     expect(result.current.accessDenied).toBe(false);
   });
 
+  it('saves PRD analysis edits and writes the server copy into the prd cache', async () => {
+    installHandlers();
+    const saved = { ...prdAnalysis, summary: 'Edited by the editor' };
+    server.use(http.put(`${API_BASE}/prd/projects/:id/analysis`, () => HttpResponse.json(saved)));
+    const { queryClient, wrapper } = makeHarness();
+    const { result } = renderHook(() => useProjectDetailData(ID), { wrapper });
+
+    await waitFor(() => expect(result.current.hubLoading).toBe(false));
+    await result.current.handleSavePrdAnalysis({ summary: 'Edited by the editor' });
+
+    // onSuccess primes ['hubData', id, 'prd'] so the section re-renders with the
+    // saved values before the invalidation round-trip lands.
+    expect(queryClient.getQueryData(['hubData', ID, 'prd'])).toEqual(saved);
+  });
+
+  it('gates the destructive PRD-analysis delete on the confirm dialog', async () => {
+    installHandlers();
+    let deleteCalls = 0;
+    server.use(
+      http.delete(`${API_BASE}/prd/projects/:id/analysis`, () => {
+        deleteCalls += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    // Declined confirm → no request.
+    const declined = makeHarness();
+    const declining = renderHook(
+      () => useProjectDetailData(ID, { confirm: () => Promise.resolve(false) }),
+      { wrapper: declined.wrapper },
+    );
+    await waitFor(() => expect(declining.result.current.hubLoading).toBe(false));
+    await declining.result.current.handleDeletePrdAnalysis();
+    expect(deleteCalls).toBe(0);
+
+    // Accepted confirm → request fires and the cached analysis is cleared so the
+    // Overview section disappears immediately.
+    const accepted = makeHarness();
+    const accepting = renderHook(
+      () => useProjectDetailData(ID, { confirm: () => Promise.resolve(true) }),
+      { wrapper: accepted.wrapper },
+    );
+    await waitFor(() => expect(accepting.result.current.hubLoading).toBe(false));
+    await accepting.result.current.handleDeletePrdAnalysis();
+    await waitFor(() => expect(deleteCalls).toBe(1));
+    await waitFor(() =>
+      expect(accepted.queryClient.getQueryData(['hubData', ID, 'prd'])).toBeNull(),
+    );
+  });
+
+  it('does not delete the PRD analysis when no confirm dialog was provided', async () => {
+    installHandlers();
+    let deleteCalls = 0;
+    server.use(
+      http.delete(`${API_BASE}/prd/projects/:id/analysis`, () => {
+        deleteCalls += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { wrapper } = makeHarness();
+    const { result } = renderHook(() => useProjectDetailData(ID), { wrapper });
+
+    await waitFor(() => expect(result.current.hubLoading).toBe(false));
+    await result.current.handleDeletePrdAnalysis();
+
+    // Fail-safe: no confirm option → the destructive call is skipped entirely.
+    expect(deleteCalls).toBe(0);
+  });
+
+  it('gates the destructive architecture delete on the confirm dialog', async () => {
+    installHandlers();
+    const deletedIds: string[] = [];
+    server.use(
+      http.delete(`${API_BASE}/prd/architectures/:archId`, ({ params }) => {
+        deletedIds.push(String(params.archId));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const declined = makeHarness();
+    const declining = renderHook(
+      () => useProjectDetailData(ID, { confirm: () => Promise.resolve(false) }),
+      { wrapper: declined.wrapper },
+    );
+    await waitFor(() => expect(declining.result.current.hubLoading).toBe(false));
+    await declining.result.current.handleDeleteArchitecture(42);
+    expect(deletedIds).toEqual([]);
+
+    const accepted = makeHarness();
+    const accepting = renderHook(
+      () => useProjectDetailData(ID, { confirm: () => Promise.resolve(true) }),
+      { wrapper: accepted.wrapper },
+    );
+    await waitFor(() => expect(accepting.result.current.hubLoading).toBe(false));
+    await accepting.result.current.handleDeleteArchitecture(42);
+    await waitFor(() => expect(deletedIds).toEqual(['42']));
+  });
+
   it('does not fetch (stays loading, project null) when id is undefined', async () => {
     installHandlers();
     const { queryClient, wrapper } = makeHarness();
