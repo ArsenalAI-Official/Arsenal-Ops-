@@ -1286,6 +1286,47 @@ export type PrdAnalysisResponse = {
 };
 
 /**
+ * PRDAnalysisUpdate
+ *
+ * Hand-editable subset of a saved PRD analysis.
+ *
+ * Every field is optional and omitted fields are left untouched — PATCH
+ * semantics on a PUT route, matching `ArchitectureUpdate` above. `filename`
+ * and `prd_content` are deliberately NOT editable: they record what was
+ * actually uploaded. Sub-shapes reuse the response models so the editor UI
+ * and the generated client agree on the wire format.
+ */
+export type PrdAnalysisUpdate = {
+  cost_analysis?: CostAnalysisResponse | null;
+  /**
+   * Key Features
+   */
+  key_features?: Array<string> | null;
+  /**
+   * Recommended Tools
+   */
+  recommended_tools?: {
+    [key: string]: Array<string>;
+  } | null;
+  /**
+   * Risks
+   */
+  risks?: Array<PrdRisk> | null;
+  /**
+   * Summary
+   */
+  summary?: string | null;
+  /**
+   * Technical Requirements
+   */
+  technical_requirements?: Array<string> | null;
+  /**
+   * Timeline
+   */
+  timeline?: Array<PrdTimelinePhase> | null;
+};
+
+/**
  * PRDRisk
  */
 export type PrdRisk = {
@@ -5598,6 +5639,35 @@ export type AnalyzePrdTextApiPrdAnalyzeTextPostResponses = {
   200: unknown;
 };
 
+export type DeleteArchitectureApiPrdArchitecturesArchitectureIdDeleteData = {
+  body?: never;
+  path: {
+    /**
+     * Architecture Id
+     */
+    architecture_id: number;
+  };
+  query?: never;
+  url: '/api/prd/architectures/{architecture_id}';
+};
+
+export type DeleteArchitectureApiPrdArchitecturesArchitectureIdDeleteErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type DeleteArchitectureApiPrdArchitecturesArchitectureIdDeleteError =
+  DeleteArchitectureApiPrdArchitecturesArchitectureIdDeleteErrors[keyof DeleteArchitectureApiPrdArchitecturesArchitectureIdDeleteErrors];
+
+export type DeleteArchitectureApiPrdArchitecturesArchitectureIdDeleteResponses = {
+  /**
+   * Successful Response
+   */
+  200: unknown;
+};
+
 export type GetArchitectureApiPrdArchitecturesArchitectureIdGetData = {
   body?: never;
   path: {
@@ -5717,6 +5787,35 @@ export type SelectArchitectureApiPrdArchitecturesArchitectureIdSelectPostRespons
   200: unknown;
 };
 
+export type DeleteProjectAnalysisApiPrdProjectsProjectIdAnalysisDeleteData = {
+  body?: never;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: number;
+  };
+  query?: never;
+  url: '/api/prd/projects/{project_id}/analysis';
+};
+
+export type DeleteProjectAnalysisApiPrdProjectsProjectIdAnalysisDeleteErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type DeleteProjectAnalysisApiPrdProjectsProjectIdAnalysisDeleteError =
+  DeleteProjectAnalysisApiPrdProjectsProjectIdAnalysisDeleteErrors[keyof DeleteProjectAnalysisApiPrdProjectsProjectIdAnalysisDeleteErrors];
+
+export type DeleteProjectAnalysisApiPrdProjectsProjectIdAnalysisDeleteResponses = {
+  /**
+   * Successful Response
+   */
+  200: unknown;
+};
+
 export type GetProjectAnalysisApiPrdProjectsProjectIdAnalysisGetData = {
   body?: never;
   path: {
@@ -5748,6 +5847,38 @@ export type GetProjectAnalysisApiPrdProjectsProjectIdAnalysisGetResponses = {
 
 export type GetProjectAnalysisApiPrdProjectsProjectIdAnalysisGetResponse =
   GetProjectAnalysisApiPrdProjectsProjectIdAnalysisGetResponses[keyof GetProjectAnalysisApiPrdProjectsProjectIdAnalysisGetResponses];
+
+export type UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutData = {
+  body: PrdAnalysisUpdate;
+  path: {
+    /**
+     * Project Id
+     */
+    project_id: number;
+  };
+  query?: never;
+  url: '/api/prd/projects/{project_id}/analysis';
+};
+
+export type UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+};
+
+export type UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutError =
+  UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutErrors[keyof UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutErrors];
+
+export type UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: PrdAnalysisResponse;
+};
+
+export type UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutResponse =
+  UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutResponses[keyof UpdateProjectAnalysisApiPrdProjectsProjectIdAnalysisPutResponses];
 
 export type GetProjectArchitecturesApiPrdProjectsProjectIdArchitecturesGetData = {
   body?: never;

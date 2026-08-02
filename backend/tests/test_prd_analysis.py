@@ -475,6 +475,313 @@ class TestGetProjectAnalysis:
         assert response.status_code == 401
 
 
+# ============= Test: Update Project Analysis =============
+
+
+class TestUpdateProjectAnalysis:
+    """Tests for PUT /api/prd/projects/{project_id}/analysis endpoint.
+
+    Backs the hand-editable "Project Overview" section on the Overview tab.
+    """
+
+    def _seed_analysis(self, db, project) -> PRDAnalysis:
+        analysis = PRDAnalysis(
+            project_id=project.id,
+            filename="prd.pdf",
+            prd_content="Original PRD text",
+            summary="Original summary",
+            key_features=["Auth"],
+            technical_requirements=["Postgres"],
+            recommended_tools={"backend": ["FastAPI"]},
+            cost_analysis={
+                "infrastructure": {"monthly": "$100", "annual": "$1,200", "breakdown": []},
+                "development": {"total": "$50,000", "breakdown": []},
+                "total_estimated": "$51,200",
+            },
+            risks=[{"risk": "Scope creep", "impact": "High", "mitigation": "Fixed scope"}],
+            timeline=[{"phase": "Discovery", "duration": "2 weeks", "tasks": ["Interviews"]}],
+            created_at=utcnow(),
+        )
+        db.add(analysis)
+        db.commit()
+        return analysis
+
+    def test_update_persists_edited_fields(self, db, test_client, admin_user):
+        """Verify PUT writes the edited fields and returns the saved analysis."""
+        _user, token = admin_user
+        project = seed_project(db, "Editable Project", num_developers=1)
+        analysis = self._seed_analysis(db, project)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "summary": "Edited summary",
+                "key_features": ["Auth", "Reporting"],
+                "timeline": [
+                    {"phase": "Build", "duration": "6 weeks", "tasks": ["API", "UI"]},
+                ],
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["summary"] == "Edited summary"
+        assert data["key_features"] == ["Auth", "Reporting"]
+        assert data["timeline"] == [
+            {"phase": "Build", "duration": "6 weeks", "tasks": ["API", "UI"]}
+        ]
+
+        db.refresh(analysis)
+        assert analysis.summary == "Edited summary"
+        assert analysis.key_features == ["Auth", "Reporting"]
+
+    def test_update_leaves_omitted_fields_untouched(self, db, test_client, admin_user):
+        """Verify PATCH semantics: an omitted key is not blanked out."""
+        _user, token = admin_user
+        project = seed_project(db, "Partial Edit Project", num_developers=1)
+        analysis = self._seed_analysis(db, project)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"summary": "Only the summary changed"},
+        )
+
+        assert response.status_code == 200
+        db.refresh(analysis)
+        assert analysis.summary == "Only the summary changed"
+        assert analysis.key_features == ["Auth"]
+        assert analysis.technical_requirements == ["Postgres"]
+        assert analysis.risks == [
+            {"risk": "Scope creep", "impact": "High", "mitigation": "Fixed scope"}
+        ]
+
+    def test_update_writes_nested_cost_analysis_whole(self, db, test_client, admin_user):
+        """Verify a sent cost_analysis lands complete — nested keys the client
+        includes survive, so the editor can round-trip the parts it doesn't
+        expose."""
+        _user, token = admin_user
+        project = seed_project(db, "Cost Edit Project", num_developers=1)
+        analysis = self._seed_analysis(db, project)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "cost_analysis": {
+                    "infrastructure": {
+                        "monthly": "$250",
+                        "annual": "$3,000",
+                        "breakdown": [{"item": "Render", "cost": "$250"}],
+                    },
+                    "development": {"total": "$50,000", "breakdown": []},
+                    "total_estimated": "$53,000",
+                }
+            },
+        )
+
+        assert response.status_code == 200
+        db.refresh(analysis)
+        # The column is a JSON blob typed `Any | None`; narrow before indexing.
+        saved_cost = analysis.cost_analysis
+        assert saved_cost is not None
+        assert saved_cost["infrastructure"]["monthly"] == "$250"
+        assert saved_cost["infrastructure"]["breakdown"] == [{"item": "Render", "cost": "$250"}]
+        assert saved_cost["development"]["total"] == "$50,000"
+        assert saved_cost["total_estimated"] == "$53,000"
+
+    def test_update_does_not_touch_prd_content(self, db, test_client, admin_user):
+        """Verify the uploaded PRD record itself isn't editable via this route."""
+        _user, token = admin_user
+        project = seed_project(db, "Immutable Source Project", num_developers=1)
+        analysis = self._seed_analysis(db, project)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"summary": "New", "filename": "spoofed.pdf", "prd_content": "spoofed"},
+        )
+
+        assert response.status_code == 200
+        db.refresh(analysis)
+        assert analysis.filename == "prd.pdf"
+        assert analysis.prd_content == "Original PRD text"
+
+    def test_update_targets_the_latest_analysis(self, db, test_client, admin_user):
+        """Verify the edit lands on the same row GET returns (the newest)."""
+        from datetime import timedelta
+
+        _user, token = admin_user
+        project = seed_project(db, "Multi Analysis Project", num_developers=1)
+        base = datetime(2026, 1, 1, 12, 0, 0)
+        older = PRDAnalysis(project_id=project.id, summary="Older", created_at=base)
+        newer = PRDAnalysis(
+            project_id=project.id, summary="Newer", created_at=base + timedelta(hours=1)
+        )
+        db.add(older)
+        db.add(newer)
+        db.commit()
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"summary": "Edited newest"},
+        )
+
+        assert response.status_code == 200
+        db.refresh(older)
+        db.refresh(newer)
+        assert newer.summary == "Edited newest"
+        assert older.summary == "Older"
+
+    def test_update_404_when_no_analysis_exists(self, db, test_client, admin_user):
+        """Verify PUT on a project with no analysis → 404."""
+        _user, token = admin_user
+        project = seed_project(db, "No Analysis Project", num_developers=1)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"summary": "Nothing to edit"},
+        )
+
+        assert response.status_code == 404
+
+    def test_update_requires_project_admin(self, db, test_client, dev_user):
+        """Verify a plain developer (not a project admin) → 403."""
+        _user, token = dev_user
+        project = seed_project(db, "Gated Project", num_developers=1)
+        analysis = self._seed_analysis(db, project)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"summary": "Should not persist"},
+        )
+
+        assert response.status_code == 403
+        db.refresh(analysis)
+        assert analysis.summary == "Original summary"
+
+    def test_update_requires_auth(self, db, test_client):
+        """Verify PUT without token → 401."""
+        project = seed_project(db, "Unauthed Project", num_developers=1)
+
+        response = test_client.put(
+            f"/api/prd/projects/{project.id}/analysis",
+            json={"summary": "No token"},
+        )
+
+        assert response.status_code == 401
+
+
+# ============= Test: Delete Project Analysis =============
+
+
+class TestDeleteProjectAnalysis:
+    """Tests for DELETE /api/prd/projects/{project_id}/analysis endpoint.
+
+    Removes the Overview "Project Overview" section.
+    """
+
+    def test_delete_removes_every_analysis_for_the_project(self, db, test_client, admin_user):
+        """Verify DELETE clears all rows so the section can't reappear with an
+        older analysis, and GET afterwards returns null."""
+        from datetime import timedelta
+
+        _user, token = admin_user
+        project = seed_project(db, "Deletable Analysis Project", num_developers=1)
+        base = datetime(2026, 1, 1, 12, 0, 0)
+        db.add(PRDAnalysis(project_id=project.id, summary="Older", created_at=base))
+        db.add(
+            PRDAnalysis(
+                project_id=project.id, summary="Newer", created_at=base + timedelta(hours=1)
+            )
+        )
+        db.commit()
+
+        response = test_client.delete(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["deleted"] == 2
+        assert db.query(PRDAnalysis).filter(PRDAnalysis.project_id == project.id).count() == 0
+
+        follow_up = test_client.get(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert follow_up.status_code == 200
+        assert follow_up.json() is None
+
+    def test_delete_leaves_other_projects_alone(self, db, test_client, admin_user):
+        """Verify the delete is scoped to the target project."""
+        _user, token = admin_user
+        project = seed_project(db, "Target Project", num_developers=1)
+        # Built inline rather than via seed_project: key_prefix is UNIQUE and the
+        # factory leaves it at the 'PROJ' default, so a second seeded project in
+        # the same test collides.
+        other = Project(
+            name="Bystander Project",
+            key_prefix="BYST",
+            description="Bystander",
+            status="active",
+            github_repo_urls=[],
+            created_at=utcnow(),
+        )
+        db.add(other)
+        db.flush()
+        db.add(PRDAnalysis(project_id=project.id, summary="Target", created_at=utcnow()))
+        db.add(PRDAnalysis(project_id=other.id, summary="Bystander", created_at=utcnow()))
+        db.commit()
+
+        response = test_client.delete(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 200
+        assert db.query(PRDAnalysis).filter(PRDAnalysis.project_id == other.id).count() == 1
+
+    def test_delete_404_when_no_analysis_exists(self, db, test_client, admin_user):
+        """Verify DELETE on a project with no analysis → 404."""
+        _user, token = admin_user
+        project = seed_project(db, "Nothing To Delete Project", num_developers=1)
+
+        response = test_client.delete(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 404
+
+    def test_delete_requires_project_admin(self, db, test_client, dev_user):
+        """Verify a plain developer → 403 and the analysis survives."""
+        _user, token = dev_user
+        project = seed_project(db, "Gated Delete Project", num_developers=1)
+        db.add(PRDAnalysis(project_id=project.id, summary="Protected", created_at=utcnow()))
+        db.commit()
+
+        response = test_client.delete(
+            f"/api/prd/projects/{project.id}/analysis",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 403
+        assert db.query(PRDAnalysis).filter(PRDAnalysis.project_id == project.id).count() == 1
+
+    def test_delete_requires_auth(self, db, test_client):
+        """Verify DELETE without token → 401."""
+        project = seed_project(db, "Unauthed Delete Project", num_developers=1)
+
+        response = test_client.delete(f"/api/prd/projects/{project.id}/analysis")
+
+        assert response.status_code == 401
+
+
 # ============= Test: Update Architecture =============
 
 
@@ -544,6 +851,85 @@ class TestUpdateArchitecture:
             f"/api/prd/architectures/{arch.id}",
             json={"mermaid_code": "new"},
         )
+
+        assert response.status_code == 401
+
+
+# ============= Test: Delete Architecture =============
+
+
+class TestDeleteArchitecture:
+    """Tests for DELETE /api/prd/architectures/{architecture_id} endpoint.
+
+    Deleting the selected variant is what removes the Overview "Selected
+    Architecture" section.
+    """
+
+    def _seed_arch(self, db, project, *, name: str, is_selected: bool) -> Architecture:
+        arch = Architecture(
+            project_id=project.id,
+            name=name,
+            architecture_type="recommended",
+            mermaid_code="graph LR\n  A --> B",
+            is_selected=is_selected,
+            selected_at=utcnow() if is_selected else None,
+        )
+        db.add(arch)
+        db.commit()
+        return arch
+
+    def test_delete_selected_architecture_clears_the_overview_section(
+        self, db, test_client, admin_user
+    ):
+        """Verify deleting the selected variant leaves the project with no
+        selected architecture (what the section renders on), while unselected
+        variants survive."""
+        _user, token = admin_user
+        project = seed_project(db, "Arch Delete Project", num_developers=1)
+        selected = self._seed_arch(db, project, name="Chosen", is_selected=True)
+        alternative = self._seed_arch(db, project, name="Alternative", is_selected=False)
+
+        response = test_client.delete(
+            f"/api/prd/architectures/{selected.id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 200
+        remaining = db.query(Architecture).filter(Architecture.project_id == project.id).all()
+        assert [a.id for a in remaining] == [alternative.id]
+        assert not any(a.is_selected for a in remaining)
+
+    def test_delete_architecture_404_when_missing(self, db, test_client, admin_user):
+        """Verify DELETE on an unknown id → 404."""
+        _user, token = admin_user
+
+        response = test_client.delete(
+            "/api/prd/architectures/999999",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 404
+
+    def test_delete_architecture_requires_project_admin(self, db, test_client, dev_user):
+        """Verify a plain developer → 403 and the architecture survives."""
+        _user, token = dev_user
+        project = seed_project(db, "Gated Arch Project", num_developers=1)
+        arch = self._seed_arch(db, project, name="Protected", is_selected=True)
+
+        response = test_client.delete(
+            f"/api/prd/architectures/{arch.id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 403
+        assert db.query(Architecture).filter(Architecture.id == arch.id).count() == 1
+
+    def test_delete_architecture_requires_auth(self, db, test_client):
+        """Verify DELETE without token → 401."""
+        project = seed_project(db, "Unauthed Arch Project", num_developers=1)
+        arch = self._seed_arch(db, project, name="Test", is_selected=True)
+
+        response = test_client.delete(f"/api/prd/architectures/{arch.id}")
 
         assert response.status_code == 401
 

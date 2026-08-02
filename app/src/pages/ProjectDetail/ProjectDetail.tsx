@@ -110,6 +110,10 @@ const ProjectDetail = () => {
     handlePromoteToAdmin,
     handleDemoteFromAdmin,
     handleSaveArchitecture,
+    handleSavePrdAnalysis,
+    isSavingPrdAnalysis,
+    handleDeletePrdAnalysis,
+    handleDeleteArchitecture,
     isCurrentUserAdmin,
   } = useProjectDetailData(id, {
     confirm,
@@ -250,7 +254,11 @@ const ProjectDetail = () => {
               links={links}
               linksLoading={linksLoading}
               onSaveEdit={handleSaveEdit}
+              onSaveAnalysis={handleSavePrdAnalysis}
+              isSavingAnalysis={isSavingPrdAnalysis}
+              onDeleteAnalysis={handleDeletePrdAnalysis}
               onEditArchitecture={setEditingArchitecture}
+              onDeleteArchitecture={handleDeleteArchitecture}
               onOpenBoard={
                 can('project.board') ? () => navigate(`/project/${project.id}/board`) : undefined
               }

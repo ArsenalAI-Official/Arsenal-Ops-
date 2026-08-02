@@ -84,6 +84,25 @@ class PRDTimelinePhase(BaseModel):
     tasks: list[str] | None = None
 
 
+class PRDAnalysisUpdate(BaseModel):
+    """Hand-editable subset of a saved PRD analysis.
+
+    Every field is optional and omitted fields are left untouched — PATCH
+    semantics on a PUT route, matching `ArchitectureUpdate` above. `filename`
+    and `prd_content` are deliberately NOT editable: they record what was
+    actually uploaded. Sub-shapes reuse the response models so the editor UI
+    and the generated client agree on the wire format.
+    """
+
+    summary: str | None = None
+    key_features: list[str] | None = None
+    technical_requirements: list[str] | None = None
+    recommended_tools: dict[str, list[str]] | None = None
+    cost_analysis: CostAnalysisResponse | None = None
+    risks: list[PRDRisk] | None = None
+    timeline: list[PRDTimelinePhase] | None = None
+
+
 class PRDAnalysisResponse(BaseModel):
     """Shape of `PRDAnalysis.to_dict()` (models/architecture.py). Field
     optionality is inferred from `to_dict()` and the underlying nullable
@@ -361,6 +380,79 @@ def get_project_analysis(
     return analysis.to_dict()
 
 
+@router.put(
+    "/projects/{project_id}/analysis",
+    responses={200: {"model": PRDAnalysisResponse}},
+)
+def update_project_analysis(
+    project_id: int,
+    update: PRDAnalysisUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Hand-edit the latest PRD analysis for a project.
+
+    The analysis is rendered inside the Overview section, so writes share the
+    same gate as other Overview edits (`require_project_admin` — tool admin,
+    `project.overview_write`, or per-project admin). Targets the same row
+    `GET /projects/{project_id}/analysis` returns: the most recent analysis.
+
+    Only fields present in the body are written, so a partial edit can't blank
+    out sections the editor didn't touch.
+    """
+    require_project_admin(project_id, current_user, db)
+
+    analysis = (
+        db.query(PRDAnalysis)
+        .filter(PRDAnalysis.project_id == project_id)
+        .order_by(PRDAnalysis.created_at.desc())
+        .first()
+    )
+    if not analysis:
+        raise HTTPException(status_code=404, detail="No PRD analysis found for this project")
+
+    # PATCH semantics at the TOP level only: `model_fields_set` tells us which
+    # keys the client actually sent, while the dump stays complete so nested
+    # blobs (cost_analysis / risks / timeline) land in the JSON columns whole.
+    # `mode="json"` guarantees plain JSON-serializable values for those columns.
+    dumped = update.model_dump(mode="json")
+    for field in update.model_fields_set:
+        setattr(analysis, field, dumped[field])
+
+    db.commit()
+    db.refresh(analysis)
+
+    return analysis.to_dict()
+
+
+@router.delete("/projects/{project_id}/analysis")
+def delete_project_analysis(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete the project's PRD analysis, removing the Overview "Project
+    Overview" section.
+
+    Deletes EVERY analysis row for the project, not just the newest: the
+    section renders the latest row, so leaving older rows behind would make the
+    section reappear with stale content instead of disappearing. Same
+    Overview-write gate as the edit route. The uploaded PRD's derived work items
+    / architectures are untouched — this removes the analysis section only.
+    """
+    require_project_admin(project_id, current_user, db)
+
+    analyses = db.query(PRDAnalysis).filter(PRDAnalysis.project_id == project_id).all()
+    if not analyses:
+        raise HTTPException(status_code=404, detail="No PRD analysis found for this project")
+
+    for analysis in analyses:
+        db.delete(analysis)
+    db.commit()
+
+    return {"success": True, "deleted": len(analyses)}
+
+
 @router.get(
     "/architectures/{architecture_id}",
     responses={200: {"model": ProjectArchitectureResponse}},
@@ -409,6 +501,32 @@ def update_architecture(
     db.refresh(architecture)
 
     return architecture.to_dict()
+
+
+@router.delete("/architectures/{architecture_id}")
+def delete_architecture(
+    architecture_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete an architecture variant.
+
+    Deleting the *selected* one clears `project.selected_architecture`, which is
+    what removes the "Selected Architecture" section from the Overview tab —
+    other variants stay as unselected candidates. Same Overview-write gate as
+    the update route; project resolved from the architecture row. Work items
+    already generated from this architecture are NOT deleted (they have no FK to
+    it and are tracked independently once committed).
+    """
+    architecture = db.query(Architecture).filter(Architecture.id == architecture_id).first()
+    if not architecture:
+        raise HTTPException(status_code=404, detail="Architecture not found")
+    require_project_admin(architecture.project_id, current_user, db)
+
+    db.delete(architecture)
+    db.commit()
+
+    return {"success": True, "deleted_id": architecture_id}
 
 
 @router.post("/architectures/{architecture_id}/ai-refine")

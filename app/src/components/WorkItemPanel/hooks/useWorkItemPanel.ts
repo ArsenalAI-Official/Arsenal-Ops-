@@ -257,7 +257,11 @@ export function useWorkItemPanel({
           project_id: projectId,
           type: 'test_case',
           title: form.title,
-          description: form.description || null,
+          // Empty string, NOT null: `WorkItemCreate.description` is a
+          // non-nullable `str` (default ""), so a null here fails request
+          // validation with a 422. Description is optional in the modal, so the
+          // blank case is the common path.
+          description: form.description,
           parent_id: Number(item.id),
         }),
       });

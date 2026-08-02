@@ -1,4 +1,4 @@
-import { Github, Info, Pencil, Save, X, Users, Calendar, ExternalLink } from 'lucide-react';
+import { Github, Pencil, Save, X, Calendar, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import type { ProjectDetailResponse } from '@/client';
 import { Button } from '@/components/ui/button';
@@ -43,268 +43,220 @@ const ProjectInfoSection = ({ project, isCurrentUserAdmin, onSave }: ProjectInfo
   };
 
   return (
-    <>
-      <div className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-2xl p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-white">Project Information</h2>
-          {!effectiveIsEditing ? (
-            isCurrentUserAdmin && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setEditForm(project);
-                  setIsEditing(true);
-                }}
-                className="text-[#737373] hover:text-white"
-              >
-                <Pencil className="w-4 h-4 mr-2" />
-                Edit
-              </Button>
-            )
-          ) : (
-            <div className="flex gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setIsEditing(false);
-                  setEditForm(project);
-                }}
-                className="text-[#737373] hover:text-white"
-              >
-                <X className="w-4 h-4 mr-2" />
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSaveEdit}
-                className="bg-[#E0B954] hover:bg-[#C79E3B] text-white"
-              >
-                <Save className="w-4 h-4 mr-2" />
-                Save
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {effectiveIsEditing ? (
-          <div className="space-y-4">
-            <div>
-              <label className="text-xs font-medium text-[#737373] block mb-1.5">
-                Project Name
-              </label>
-              <Input
-                value={editForm.name || ''}
-                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-[#737373] block mb-1.5">Description</label>
-              <Textarea
-                value={editForm.description || ''}
-                onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
-                className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl min-h-[120px]"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-[#737373] block mb-1.5">
-                GitHub Repository URL
-              </label>
-              <Input
-                value={editForm.github_repo_url || ''}
-                onChange={(e) => setEditForm((f) => ({ ...f, github_repo_url: e.target.value }))}
-                placeholder="https://github.com/username/repo"
-                className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-medium text-[#737373] block mb-1.5">
-                  Start Date
-                </label>
-                <Popover open={showCalendarStartDate} onOpenChange={setShowCalendarStartDate}>
-                  <PopoverTrigger asChild>
-                    <Button className="w-full justify-start text-left font-normal bg-[rgba(255,255,255,0.025)] border border-[rgba(255,255,255,0.07)] text-[#F4F6FF] hover:bg-[rgba(255,255,255,0.04)] hover:text-[#F4F6FF] rounded-xl h-10">
-                      <Calendar className="w-4 h-4 mr-2" />
-                      {editForm.created_at
-                        ? parseLocalDate(editForm.created_at)?.toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })
-                        : 'Pick a date'}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    className="w-auto p-0 bg-[#0d0d0d] border-[rgba(255,255,255,0.07)]"
-                    align="start"
-                  >
-                    <CalendarIcon
-                      mode="single"
-                      selected={parseLocalDate(
-                        editForm.created_at === null ? undefined : editForm.created_at,
-                      )}
-                      onSelect={(date) => {
-                        if (date) {
-                          const year = date.getFullYear();
-                          const month = String(date.getMonth() + 1).padStart(2, '0');
-                          const day = String(date.getDate()).padStart(2, '0');
-                          setEditForm((f) => ({
-                            ...f,
-                            created_at: `${year}-${month}-${day}`,
-                          }));
-                          setShowCalendarStartDate(false);
-                        }
-                      }}
-                      classNames={{
-                        months: 'flex flex-col',
-                        month: 'space-y-4',
-                        caption_label: 'text-sm font-medium text-white',
-                        nav: 'space-x-1 flex items-center',
-                        day: 'p-0 h-8 w-8 rounded bg-transparent text-white text-sm cursor-pointer hover:bg-[rgba(224,185,84,0.1)]',
-                      }}
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#737373] block mb-1.5">End Date</label>
-                <Popover open={showCalendarEndDate} onOpenChange={setShowCalendarEndDate}>
-                  <PopoverTrigger asChild>
-                    <Button className="w-full justify-start text-left font-normal bg-[rgba(255,255,255,0.025)] border border-[rgba(255,255,255,0.07)] text-[#F4F6FF] hover:bg-[rgba(255,255,255,0.04)] hover:text-[#F4F6FF] rounded-xl h-10">
-                      <Calendar className="w-4 h-4 mr-2" />
-                      {editForm.end_date
-                        ? parseLocalDate(editForm.end_date)?.toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })
-                        : 'Pick a date'}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    className="w-auto p-0 bg-[#0d0d0d] border-[rgba(255,255,255,0.07)]"
-                    align="start"
-                  >
-                    <CalendarIcon
-                      mode="single"
-                      selected={parseLocalDate(
-                        editForm.end_date === null ? undefined : editForm.end_date,
-                      )}
-                      onSelect={(date) => {
-                        if (date) {
-                          const year = date.getFullYear();
-                          const month = String(date.getMonth() + 1).padStart(2, '0');
-                          const day = String(date.getDate()).padStart(2, '0');
-                          setEditForm((f) => ({
-                            ...f,
-                            end_date: `${year}-${month}-${day}`,
-                          }));
-                          setShowCalendarEndDate(false);
-                        }
-                      }}
-                      classNames={{
-                        months: 'flex flex-col',
-                        month: 'space-y-4',
-                        caption_label: 'text-sm font-medium text-white',
-                        nav: 'space-x-1 flex items-center',
-                        day: 'p-0 h-8 w-8 rounded bg-transparent text-white text-sm cursor-pointer hover:bg-[rgba(224,185,84,0.1)]',
-                      }}
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-            </div>
-          </div>
+    <div className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-2xl p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-lg font-semibold text-white">Project Information</h2>
+        {!effectiveIsEditing ? (
+          isCurrentUserAdmin && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setEditForm(project);
+                setIsEditing(true);
+              }}
+              className="text-[#737373] hover:text-white"
+            >
+              <Pencil className="w-4 h-4 mr-2" />
+              Edit
+            </Button>
+          )
         ) : (
-          <div className="space-y-4">
-            <div>
-              <label className="text-xs font-medium text-[#737373] block mb-1">Description</label>
-              <p className="text-sm text-[#f5f5f5] leading-relaxed">
-                {project.description || 'No description provided.'}
-              </p>
-            </div>
-            <div>
-              <label className="text-xs font-medium text-[#737373] block mb-1">
-                GitHub Repository
-              </label>
-              {project.github_repo_url ? (
-                <a
-                  href={project.github_repo_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 text-sm text-[#E0B954] hover:underline"
-                >
-                  <Github className="w-4 h-4" />
-                  {project.github_repo_url}
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              ) : (
-                <p className="text-sm text-[#737373]">No repository configured</p>
-              )}
-            </div>
-            <div className="flex items-center gap-4 pt-3 border-t border-[rgba(255,255,255,0.05)] flex-wrap">
-              <div>
-                <span className="text-xs text-[#737373]">Start Date</span>
-                <p className="text-sm text-[#f5f5f5]">
-                  {new Date(project.created_at).toLocaleDateString()}
-                </p>
-              </div>
-              <div>
-                <span className="text-xs text-[#737373]">End Date</span>
-                <p className="text-sm text-[#f5f5f5]">
-                  {project.end_date ? new Date(project.end_date).toLocaleDateString() : 'Not set'}
-                </p>
-              </div>
-            </div>
+          <div className="flex gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setIsEditing(false);
+                setEditForm(project);
+              }}
+              className="text-[#737373] hover:text-white"
+            >
+              <X className="w-4 h-4 mr-2" />
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleSaveEdit}
+              className="bg-[#E0B954] hover:bg-[#C79E3B] text-white"
+            >
+              <Save className="w-4 h-4 mr-2" />
+              Save
+            </Button>
           </div>
         )}
       </div>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-4 gap-3">
-        <div className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-xl p-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#E0B954]/10 flex items-center justify-center">
-              <Users className="w-5 h-5 text-[#E0B954]" />
+      {effectiveIsEditing ? (
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-medium text-[#737373] block mb-1.5">Project Name</label>
+            <Input
+              value={editForm.name || ''}
+              onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+              className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-[#737373] block mb-1.5">Description</label>
+            <Textarea
+              value={editForm.description || ''}
+              onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+              className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl min-h-[120px]"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-[#737373] block mb-1.5">
+              GitHub Repository URL
+            </label>
+            <Input
+              value={editForm.github_repo_url || ''}
+              onChange={(e) => setEditForm((f) => ({ ...f, github_repo_url: e.target.value }))}
+              placeholder="https://github.com/username/repo"
+              className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-medium text-[#737373] block mb-1.5">Start Date</label>
+              <Popover open={showCalendarStartDate} onOpenChange={setShowCalendarStartDate}>
+                <PopoverTrigger asChild>
+                  <Button className="w-full justify-start text-left font-normal bg-[rgba(255,255,255,0.025)] border border-[rgba(255,255,255,0.07)] text-[#F4F6FF] hover:bg-[rgba(255,255,255,0.04)] hover:text-[#F4F6FF] rounded-xl h-10">
+                    <Calendar className="w-4 h-4 mr-2" />
+                    {editForm.created_at
+                      ? parseLocalDate(editForm.created_at)?.toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })
+                      : 'Pick a date'}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  className="w-auto p-0 bg-[#0d0d0d] border-[rgba(255,255,255,0.07)]"
+                  align="start"
+                >
+                  <CalendarIcon
+                    mode="single"
+                    selected={parseLocalDate(
+                      editForm.created_at === null ? undefined : editForm.created_at,
+                    )}
+                    onSelect={(date) => {
+                      if (date) {
+                        const year = date.getFullYear();
+                        const month = String(date.getMonth() + 1).padStart(2, '0');
+                        const day = String(date.getDate()).padStart(2, '0');
+                        setEditForm((f) => ({
+                          ...f,
+                          created_at: `${year}-${month}-${day}`,
+                        }));
+                        setShowCalendarStartDate(false);
+                      }
+                    }}
+                    classNames={{
+                      months: 'flex flex-col',
+                      month: 'space-y-4',
+                      caption_label: 'text-sm font-medium text-white',
+                      nav: 'space-x-1 flex items-center',
+                      day: 'p-0 h-8 w-8 rounded bg-transparent text-white text-sm cursor-pointer hover:bg-[rgba(224,185,84,0.1)]',
+                    }}
+                  />
+                </PopoverContent>
+              </Popover>
             </div>
             <div>
-              <p className="text-2xl font-bold text-white">{project.developers?.length ?? 0}</p>
-              <p className="text-xs text-[#737373]">Developers</p>
+              <label className="text-xs font-medium text-[#737373] block mb-1.5">End Date</label>
+              <Popover open={showCalendarEndDate} onOpenChange={setShowCalendarEndDate}>
+                <PopoverTrigger asChild>
+                  <Button className="w-full justify-start text-left font-normal bg-[rgba(255,255,255,0.025)] border border-[rgba(255,255,255,0.07)] text-[#F4F6FF] hover:bg-[rgba(255,255,255,0.04)] hover:text-[#F4F6FF] rounded-xl h-10">
+                    <Calendar className="w-4 h-4 mr-2" />
+                    {editForm.end_date
+                      ? parseLocalDate(editForm.end_date)?.toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })
+                      : 'Pick a date'}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  className="w-auto p-0 bg-[#0d0d0d] border-[rgba(255,255,255,0.07)]"
+                  align="start"
+                >
+                  <CalendarIcon
+                    mode="single"
+                    selected={parseLocalDate(
+                      editForm.end_date === null ? undefined : editForm.end_date,
+                    )}
+                    onSelect={(date) => {
+                      if (date) {
+                        const year = date.getFullYear();
+                        const month = String(date.getMonth() + 1).padStart(2, '0');
+                        const day = String(date.getDate()).padStart(2, '0');
+                        setEditForm((f) => ({
+                          ...f,
+                          end_date: `${year}-${month}-${day}`,
+                        }));
+                        setShowCalendarEndDate(false);
+                      }
+                    }}
+                    classNames={{
+                      months: 'flex flex-col',
+                      month: 'space-y-4',
+                      caption_label: 'text-sm font-medium text-white',
+                      nav: 'space-x-1 flex items-center',
+                      day: 'p-0 h-8 w-8 rounded bg-transparent text-white text-sm cursor-pointer hover:bg-[rgba(224,185,84,0.1)]',
+                    }}
+                  />
+                </PopoverContent>
+              </Popover>
             </div>
           </div>
         </div>
-        <div className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-xl p-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#E0B954]/10 flex items-center justify-center">
-              <Github className="w-5 h-5 text-[#E0B954]" />
-            </div>
+      ) : (
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-medium text-[#737373] block mb-1">Description</label>
+            <p className="text-sm text-[#f5f5f5] leading-relaxed">
+              {project.description || 'No description provided.'}
+            </p>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-[#737373] block mb-1">
+              GitHub Repository
+            </label>
+            {project.github_repo_url ? (
+              <a
+                href={project.github_repo_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-sm text-[#E0B954] hover:underline"
+              >
+                <Github className="w-4 h-4" />
+                {project.github_repo_url}
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : (
+              <p className="text-sm text-[#737373]">No repository configured</p>
+            )}
+          </div>
+          <div className="flex items-center gap-4 pt-3 border-t border-[rgba(255,255,255,0.05)] flex-wrap">
             <div>
-              <p className="text-2xl font-bold text-white">
-                {(Array.isArray(project.github_repo_urls) && project.github_repo_urls.length > 0) ||
-                project.github_repo_url
-                  ? 'Yes'
-                  : 'No'}
+              <span className="text-xs text-[#737373]">Start Date</span>
+              <p className="text-sm text-[#f5f5f5]">
+                {new Date(project.created_at).toLocaleDateString()}
               </p>
-              <p className="text-xs text-[#737373]">GitHub Repos</p>
-            </div>
-          </div>
-        </div>
-        <div className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-xl p-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#F59E0B]/10 flex items-center justify-center">
-              <Info className="w-5 h-5 text-[#F59E0B]" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-white">{project.key_prefix}</p>
-              <p className="text-xs text-[#737373]">Key Prefix</p>
+              <span className="text-xs text-[#737373]">End Date</span>
+              <p className="text-sm text-[#f5f5f5]">
+                {project.end_date ? new Date(project.end_date).toLocaleDateString() : 'Not set'}
+              </p>
             </div>
           </div>
         </div>
-      </div>
-    </>
+      )}
+    </div>
   );
 };
 

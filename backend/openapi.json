@@ -2177,6 +2177,107 @@
         "title": "PRDAnalysisResponse",
         "type": "object"
       },
+      "PRDAnalysisUpdate": {
+        "description": "Hand-editable subset of a saved PRD analysis.\n\nEvery field is optional and omitted fields are left untouched \u2014 PATCH\nsemantics on a PUT route, matching `ArchitectureUpdate` above. `filename`\nand `prd_content` are deliberately NOT editable: they record what was\nactually uploaded. Sub-shapes reuse the response models so the editor UI\nand the generated client agree on the wire format.",
+        "properties": {
+          "cost_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostAnalysisResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key_features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Features"
+          },
+          "recommended_tools": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Tools"
+          },
+          "risks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PRDRisk"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risks"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "technical_requirements": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technical Requirements"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PRDTimelinePhase"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline"
+          }
+        },
+        "title": "PRDAnalysisUpdate",
+        "type": "object"
+      },
       "PRDRisk": {
         "properties": {
           "impact": {
@@ -9648,6 +9749,50 @@
       }
     },
     "/api/prd/architectures/{architecture_id}": {
+      "delete": {
+        "description": "Delete an architecture variant.\n\nDeleting the *selected* one clears `project.selected_architecture`, which is\nwhat removes the \"Selected Architecture\" section from the Overview tab \u2014\nother variants stay as unselected candidates. Same Overview-write gate as\nthe update route; project resolved from the architecture row. Work items\nalready generated from this architecture are NOT deleted (they have no FK to\nit and are tracked independently once committed).",
+        "operationId": "delete_architecture_api_prd_architectures__architecture_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "architecture_id",
+            "required": true,
+            "schema": {
+              "title": "Architecture Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Delete Architecture",
+        "tags": [
+          "PRD Analysis"
+        ]
+      },
       "get": {
         "description": "Get a specific architecture (requires auth)",
         "operationId": "get_architecture_api_prd_architectures__architecture_id__get",
@@ -9852,6 +9997,50 @@
       }
     },
     "/api/prd/projects/{project_id}/analysis": {
+      "delete": {
+        "description": "Delete the project's PRD analysis, removing the Overview \"Project\nOverview\" section.\n\nDeletes EVERY analysis row for the project, not just the newest: the\nsection renders the latest row, so leaving older rows behind would make the\nsection reappear with stale content instead of disappearing. Same\nOverview-write gate as the edit route. The uploaded PRD's derived work items\n/ architectures are untouched \u2014 this removes the analysis section only.",
+        "operationId": "delete_project_analysis_api_prd_projects__project_id__analysis_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Delete Project Analysis",
+        "tags": [
+          "PRD Analysis"
+        ]
+      },
       "get": {
         "description": "Get the latest PRD analysis for a project (requires auth)",
         "operationId": "get_project_analysis_api_prd_projects__project_id__analysis_get",
@@ -9894,6 +10083,62 @@
           }
         ],
         "summary": "Get Project Analysis",
+        "tags": [
+          "PRD Analysis"
+        ]
+      },
+      "put": {
+        "description": "Hand-edit the latest PRD analysis for a project.\n\nThe analysis is rendered inside the Overview section, so writes share the\nsame gate as other Overview edits (`require_project_admin` \u2014 tool admin,\n`project.overview_write`, or per-project admin). Targets the same row\n`GET /projects/{project_id}/analysis` returns: the most recent analysis.\n\nOnly fields present in the body are written, so a partial edit can't blank\nout sections the editor didn't touch.",
+        "operationId": "update_project_analysis_api_prd_projects__project_id__analysis_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PRDAnalysisUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PRDAnalysisResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Update Project Analysis",
         "tags": [
           "PRD Analysis"
         ]
