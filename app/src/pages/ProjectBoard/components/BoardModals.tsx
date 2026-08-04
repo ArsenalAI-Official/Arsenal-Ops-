@@ -63,6 +63,8 @@ export interface BoardModalsProps {
   // ── Create item modal ──────────────────────────────────────────────────
   showCreateForm: boolean;
   createFormType: CreateItemProps['initialType'];
+  /** Sprint the create modal preselects — the board's active sprint filter. */
+  createDefaultSprintId: CreateItemProps['defaultSprintId'];
   isCreatingItem: CreateItemProps['isCreatingItem'];
   existingTags: CreateItemProps['existingTags'];
   onCloseCreateForm: CreateItemProps['onClose'];
@@ -140,6 +142,7 @@ const BoardModals = ({
   getNextSprint,
   showCreateForm,
   createFormType,
+  createDefaultSprintId,
   isCreatingItem,
   existingTags,
   onCloseCreateForm,
@@ -210,6 +213,8 @@ const BoardModals = ({
           <CreateItemModal
             project={project}
             workItems={workItems}
+            sprints={sprints}
+            defaultSprintId={createDefaultSprintId}
             existingTags={existingTags}
             parseLocalDate={parseLocalDate}
             isCreatingItem={isCreatingItem}

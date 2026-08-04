@@ -25,12 +25,19 @@ import CreateItemModal, { type CreateItemModalProps } from './CreateItemModal';
 // mirrors the real local-date parse is enough (no date is picked in these tests).
 const parseLocalDate = (s: string | undefined) => (s ? new Date(`${s}T00:00:00`) : undefined);
 
+const SPRINTS = [
+  { id: 1, name: 'Sprint 1', status: 'active' },
+  { id: 2, name: 'Sprint 2', status: 'planning' },
+  { id: 3, name: 'Old Sprint', status: 'completed' },
+];
+
 function renderModal(overrides: Partial<CreateItemModalProps> = {}) {
   const onSubmit = vi.fn();
   const onClose = vi.fn();
   const props: CreateItemModalProps = {
     project: { developers: [{ id: 3, name: 'Dev One', role: 'engineer' }] },
     workItems: [],
+    sprints: SPRINTS,
     existingTags: [],
     parseLocalDate,
     isCreatingItem: false,
@@ -104,6 +111,80 @@ describe('CreateItemModal — submit', () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'epic', title: 'My Epic' }),
     );
+  });
+});
+
+describe('CreateItemModal — sprint picker', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const sprintSelect = (getByLabelText: ReturnType<typeof renderModal>['getByLabelText']) =>
+    getByLabelText(/sprint/i);
+
+  it('defaults to Backlog and submits sprint_id null', async () => {
+    const { getByRole, getByPlaceholderText, user, onSubmit } = renderModal();
+
+    await user.type(getByPlaceholderText(/concise title/i), 'Backlog item');
+    await user.click(createButton(getByRole));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ sprint_id: null }));
+  });
+
+  it('submits the chosen sprint id', async () => {
+    const { getByRole, getByLabelText, getByPlaceholderText, user, onSubmit } = renderModal();
+
+    await user.type(getByPlaceholderText(/concise title/i), 'Sprint item');
+    await user.selectOptions(sprintSelect(getByLabelText), '2');
+    await user.click(createButton(getByRole));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ sprint_id: 2 }));
+  });
+
+  it('preselects defaultSprintId so creating inside a sprint filter lands there', async () => {
+    const { getByRole, getByLabelText, getByPlaceholderText, user, onSubmit } = renderModal({
+      defaultSprintId: 1,
+    });
+    expect((sprintSelect(getByLabelText) as HTMLSelectElement).value).toBe('1');
+
+    await user.type(getByPlaceholderText(/concise title/i), 'In current sprint');
+    await user.click(createButton(getByRole));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ sprint_id: 1 }));
+  });
+
+  it('can move back to Backlog after a sprint was preselected', async () => {
+    const { getByRole, getByLabelText, getByPlaceholderText, user, onSubmit } = renderModal({
+      defaultSprintId: 1,
+    });
+
+    await user.type(getByPlaceholderText(/concise title/i), 'Actually backlog');
+    await user.selectOptions(sprintSelect(getByLabelText), '');
+    await user.click(createButton(getByRole));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ sprint_id: null }));
+  });
+
+  it('hides completed/cancelled sprints so new work cannot be parked in one', () => {
+    const { getByLabelText, queryByRole } = renderModal();
+    const options = Array.from((sprintSelect(getByLabelText) as HTMLSelectElement).options).map(
+      (o) => o.textContent,
+    );
+    expect(options).toEqual(['Backlog (no sprint)', 'Sprint 1', 'Sprint 2 (planning)']);
+    expect(queryByRole('option', { name: /old sprint/i })).toBeNull();
+  });
+
+  it('keeps a preselected completed sprint visible in its own dropdown', () => {
+    // Otherwise the select would show a value with no matching option.
+    const { getByLabelText } = renderModal({ defaultSprintId: 3 });
+    const select = sprintSelect(getByLabelText) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain(
+      'Old Sprint (completed)',
+    );
+    expect(select.value).toBe('3');
+  });
+
+  it('offers no sprint picker for an epic, which spans sprints', () => {
+    const { queryByLabelText } = renderModal({ initialType: 'epic' });
+    expect(queryByLabelText(/sprint/i)).toBeNull();
   });
 });
 

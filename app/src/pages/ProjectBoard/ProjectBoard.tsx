@@ -560,6 +560,9 @@ const ProjectBoard = () => {
         getNextSprint={getNextSprint}
         showCreateForm={showCreateForm}
         createFormType={createFormType}
+        // Creating while a single sprint is in view should land the item in that
+        // sprint; 'all'/'unassigned' start at Backlog.
+        createDefaultSprintId={typeof selectedSprintId === 'number' ? selectedSprintId : null}
         isCreatingItem={isCreatingItem}
         onCloseCreateForm={() => setShowCreateForm(false)}
         onSubmitCreateItem={(form) => createItemMutation.mutate(form)}
