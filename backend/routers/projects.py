@@ -308,10 +308,15 @@ def get_work_item_stats_batch(project_ids: list[int], db: Session) -> dict:
     Runs a single GROUP BY query instead of one-pass-per-project. Items with a
     NULL status are bucketed as ``"todo"`` to match the legacy behavior of
     ``get_project_work_item_stats``.
+
+    Scoped to the TRACKED types (``EPIC_CHILD_TYPES``) — these counts drive the
+    project cards' completion percentage, so an epic counted next to its own
+    children would both inflate the total and drag the percentage toward whatever
+    the epic's own status happens to be.
     """
     from sqlalchemy import func
 
-    from models.work_item import WorkItem
+    from models.work_item import EPIC_CHILD_TYPES, WorkItem
 
     if not project_ids:
         return {}
@@ -324,7 +329,10 @@ def get_work_item_stats_batch(project_ids: list[int], db: Session) -> dict:
             func.count().label("n"),
             func.coalesce(func.sum(WorkItem.story_points), 0).label("points"),
         )
-        .filter(WorkItem.project_id.in_(project_ids))
+        .filter(
+            WorkItem.project_id.in_(project_ids),
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
+        )
         .group_by(WorkItem.project_id, status_expr)
         .all()
     )

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import type { WorkItem } from '@/types/workItems';
+import { isTrackedWorkItemType, type WorkItem } from '@/types/workItems';
 
 /**
  * Owns the board's filter layer: search text, the type/priority/assignee/tag
@@ -66,10 +66,13 @@ export function useBoardFilters(
   const filteredItems = useMemo(
     () =>
       workItems.filter((item) => {
-        // Test cases live only nested under their User Story (the panel's "Test
-        // Cases" section) — never as standalone rows on the board/epic/list
-        // views. The raw `workItems` list still carries them for the panel.
-        if (item.type === 'test_case') return false;
+        // Only the four tracked types are rows on the board/epic/list views, so
+        // the cards and the column count badges describe the same population.
+        // Epics render as Epic-view section headers instead (built from the raw
+        // `workItems`, which still carries them); subtasks and test cases live
+        // nested under their parent in the WorkItemPanel. See
+        // TRACKED_WORK_ITEM_TYPES for why counting those would double-count.
+        if (!isTrackedWorkItemType(item.type)) return false;
         if (searchQuery) {
           const searchLower = searchQuery.toLowerCase();
           const titleMatch = item.title.toLowerCase().includes(searchLower);

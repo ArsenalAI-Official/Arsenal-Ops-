@@ -1,6 +1,7 @@
 import { X, Search, ListFilter, Check } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { isTrackedWorkItemType } from '@/types/workItems';
 import type { Project } from '../hooks/useBoardData';
 
 interface TypeConfigEntry {
@@ -111,10 +112,11 @@ const BoardFilterMenu = ({
                 <p className="text-[10px] font-semibold text-[#555] uppercase tracking-wider px-1 mb-1">
                   Type
                 </p>
-                {/* Test cases never appear on the board/list, so they're not a
-                    filterable type here. */}
+                {/* Only the tracked types are ever rows on the board/list, so
+                    the others aren't filterable here — offering them would just
+                    filter the board down to nothing. */}
                 {Object.entries(typeConfig)
-                  .filter(([key]) => key !== 'test_case')
+                  .filter(([key]) => isTrackedWorkItemType(key))
                   .map(([key, config]) => {
                     const checked = filterTypes.includes(key);
                     return (

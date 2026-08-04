@@ -15,7 +15,7 @@ import {
   STATUS_CONFIG,
   PRIORITY_STYLE as PRIORITY_COLORS,
 } from '@/lib/workItemConfig';
-import type { WorkItem } from '@/types/workItems';
+import { isTrackedWorkItemType, type WorkItem } from '@/types/workItems';
 import BoardFilterMenu from './components/BoardFilterMenu';
 import BoardHeader from './components/BoardHeader';
 // The modal/panel render cluster (detail drawer + the four lazy modals + the
@@ -390,9 +390,12 @@ const ProjectBoard = () => {
     );
   }
 
-  // Stats
-  const totalPoints = workItems.reduce((sum, i) => sum + i.story_points, 0);
-  const completedCount = workItems.filter((i) => i.status === 'done').length;
+  // Stats. Counted over the tracked types only — same population as the column
+  // count badges below, so the header can't disagree with them. (Deliberately
+  // NOT `filteredItems`: these are whole-project totals, not filter-scoped.)
+  const trackedItems = workItems.filter((i) => isTrackedWorkItemType(i.type));
+  const totalPoints = trackedItems.reduce((sum, i) => sum + i.story_points, 0);
+  const completedCount = trackedItems.filter((i) => i.status === 'done').length;
 
   return (
     <div className="min-h-screen bg-[#080808] text-[#F4F6FF] flex flex-col">
@@ -414,7 +417,7 @@ const ProjectBoard = () => {
         />
 
         <BoardToolbar
-          itemCount={workItems.length}
+          itemCount={trackedItems.length}
           totalPoints={totalPoints}
           completedCount={completedCount}
           sprints={sprints}

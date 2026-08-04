@@ -29,9 +29,29 @@ export const WORK_ITEM_TYPES = [
 ] as const;
 export const WORK_ITEM_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done'] as const;
 export const WORK_ITEM_PRIORITIES = ['high', 'medium', 'low', 'critical'] as const;
+
+// The types that participate in STATUS TRACKING: the board's kanban columns and
+// their count badges, the list/epic rows, the board header stats and the sprint
+// completion numbers. Mirrors the backend's `EPIC_CHILD_TYPES`
+// (backend/models/work_item.py) — keep the two in sync.
+//
+// The other three types are deliberately absent because each is already
+// represented by one of these four: an `epic` is a rollup container (it renders
+// as an Epic-view section header with its own "Open epic" affordance, and its
+// hours/points are summed from its children), while a `subtask` or `test_case`
+// lives nested under its parent in the WorkItemPanel. Counting any of them
+// would double-count the same work.
+export const TRACKED_WORK_ITEM_TYPES = ['user_story', 'task', 'bug', 'change_order'] as const;
+
 export type WorkItemType = (typeof WORK_ITEM_TYPES)[number];
 export type WorkItemStatus = (typeof WORK_ITEM_STATUSES)[number];
 export type WorkItemPriority = (typeof WORK_ITEM_PRIORITIES)[number];
+export type TrackedWorkItemType = (typeof TRACKED_WORK_ITEM_TYPES)[number];
+
+/** True for the four types that count toward status/sprint tracking. */
+export function isTrackedWorkItemType(type: string): type is TrackedWorkItemType {
+  return (TRACKED_WORK_ITEM_TYPES as readonly string[]).includes(type);
+}
 
 export interface WorkItem {
   id: string;

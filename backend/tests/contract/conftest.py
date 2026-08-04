@@ -194,7 +194,7 @@ def _seed(db):
     parent = WorkItem(
         id=201,
         project_id=PROJECT_WITH_DEVS,
-        type="story",
+        type="user_story",
         title="Story P",
         status="todo",
         priority="medium",
