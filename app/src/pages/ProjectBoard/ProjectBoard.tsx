@@ -210,6 +210,9 @@ const ProjectBoard = () => {
     sprints,
     id,
     showCompletedSprints,
+    // The sprint dropdown counts as a filter: with one sprint selected, every
+    // other sprint's group is empty by construction and must not be listed.
+    isFiltered: hasActiveFilters || searchQuery.trim() !== '' || selectedSprintId !== 'all',
   });
 
   // Work-item / project invalidation closures. Called every render with the
