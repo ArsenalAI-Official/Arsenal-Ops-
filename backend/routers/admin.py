@@ -19,7 +19,7 @@ sys.path.append("..")
 from database import get_db
 from models.developer import Developer
 from models.project import Project
-from models.work_item import WorkItem
+from models.work_item import EPIC_CHILD_TYPES, WorkItem
 from routers.auth import require_capability
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -98,11 +98,21 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     # the Employees count on the admin dashboard.
     total_employees = db.query(Developer).filter(Developer.is_external.is_(False)).count()
     total_projects = db.query(Project).count()
-    total_tickets = db.query(WorkItem).count()
+    # Every ticket figure on this dashboard counts the TRACKED types only, so the
+    # numbers line up with the boards and sprint stats. Epics are rollup
+    # containers counted through their children; subtasks/test cases through
+    # their parent.
+    tracked_tickets = db.query(WorkItem).filter(WorkItem.type.in_(EPIC_CHILD_TYPES))
+    total_tickets = tracked_tickets.count()
     active_sprints = db.query(Sprint).filter(Sprint.status == "active").count()
 
     # Tickets by status (single GROUP BY replaces 5 separate COUNTs)
-    status_rows = db.query(WorkItem.status, func.count(WorkItem.id)).group_by(WorkItem.status).all()
+    status_rows = (
+        db.query(WorkItem.status, func.count(WorkItem.id))
+        .filter(WorkItem.type.in_(EPIC_CHILD_TYPES))
+        .group_by(WorkItem.status)
+        .all()
+    )
     status_counts: dict[str, int] = {row[0]: row[1] for row in status_rows}
     tickets_by_status = {
         s: int(status_counts.get(s, 0))
@@ -111,7 +121,10 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
     # Tickets by priority (single GROUP BY replaces 4 separate COUNTs)
     priority_rows = (
-        db.query(WorkItem.priority, func.count(WorkItem.id)).group_by(WorkItem.priority).all()
+        db.query(WorkItem.priority, func.count(WorkItem.id))
+        .filter(WorkItem.type.in_(EPIC_CHILD_TYPES))
+        .group_by(WorkItem.priority)
+        .all()
     )
     priority_counts: dict[str, int] = {row[0]: row[1] for row in priority_rows}
     tickets_by_priority = {
@@ -632,8 +645,11 @@ def list_all_projects(db: Session = Depends(get_db)):
 
     result = []
     for project in projects:
-        total_items = len(project.work_items) if project.work_items else 0
-        done_items = len([i for i in (project.work_items or []) if i.status == "done"])
+        # Tracked types only — same population as the project cards' stats and the
+        # boards, so this table's completion_pct agrees with them.
+        tracked = [i for i in (project.work_items or []) if i.type in EPIC_CHILD_TYPES]
+        total_items = len(tracked)
+        done_items = len([i for i in tracked if i.status == "done"])
 
         result.append(
             ProjectResponse(
@@ -730,10 +746,12 @@ def projects_weekly_report(
     # are "what's in flight right now", not weekly events). `backlog` and
     # `todo` are SQL-distinct but we collapse them client-side into a single
     # `todo_backlog` bucket since the UI shows them as one.
+    # Tracked types only (as everywhere else these counts are compared against).
     active_rows = (
         db.query(WorkItem.project_id, WorkItem.status, func.count().label("n"))
         .filter(
             WorkItem.project_id.in_(project_ids),
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
             WorkItem.status.in_(["backlog", "todo", "in_progress", "in_review"]),
         )
         .group_by(WorkItem.project_id, WorkItem.status)
@@ -761,6 +779,7 @@ def projects_weekly_report(
         db.query(WorkItem.project_id, func.count().label("n"))
         .filter(
             WorkItem.project_id.in_(project_ids),
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
             WorkItem.status == "done",
             WorkItem.completed_at.isnot(None),
             WorkItem.completed_at >= week_start,
@@ -861,10 +880,16 @@ def project_weekly_tickets(project_id: int, db: Session = Depends(get_db)):
 
     # Eager-load the assignee relationship so the per-item to_dict serialization
     # doesn't trigger an N+1 lazy fetch for each ticket.
+    #
+    # Tracked types only — this drill-down has to list exactly the tickets the
+    # weekly report counted, or a bucket's row count won't match its badge.
     base = (
         db.query(WorkItem)
         .options(joinedload(WorkItem.assignee))
-        .filter(WorkItem.project_id == project_id)
+        .filter(
+            WorkItem.project_id == project_id,
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
+        )
     )
 
     # `backlog` and `todo` collapse into one UI bucket. Order them by

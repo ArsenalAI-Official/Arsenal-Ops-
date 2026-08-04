@@ -52,7 +52,13 @@ from models.project_pulse_override import ProjectPulseOverride
 from models.sprint import Sprint, SprintStatus
 from models.time_entry import TimeEntry
 from models.user import User
-from models.work_item import WorkItem, WorkItemPriority, WorkItemStatus, WorkItemType
+from models.work_item import (
+    EPIC_CHILD_TYPES,
+    WorkItem,
+    WorkItemPriority,
+    WorkItemStatus,
+    WorkItemType,
+)
 from routers.auth import get_current_user
 from routers.projects import is_project_admin, require_project_access
 
@@ -267,32 +273,47 @@ def _derive_summary(project: Project, db: Session) -> dict:
     critical_value = WorkItemPriority.CRITICAL.value
 
     # Single aggregate query — avoids loading every WorkItem just to count.
-    one_if_done = case((WorkItem.status == done_value, 1), else_=0)
+    #
+    # Two different scopes are at play, so each column carries its own guard
+    # rather than filtering the whole query:
+    #   * ITEM COUNTS + POINTS are tracked types only (`is_tracked`), matching the
+    #     boards and sprint completion — an epic counted beside its own children
+    #     would double-count, as would a subtask/test case beside its parent.
+    #   * HOURS are every non-epic type (`is_not_epic`). Only the epic rolls up
+    #     its descendants' hours; a subtask's hours are its own, so excluding
+    #     subtasks here would delete real logged time from overallCompletion.
+    is_tracked = WorkItem.type.in_(EPIC_CHILD_TYPES)
+    is_not_epic = WorkItem.type != WorkItemType.EPIC.value
+
+    one_if_tracked = case((is_tracked, 1), else_=0)
+    one_if_done = case((is_tracked & (WorkItem.status == done_value), 1), else_=0)
     one_if_overdue = case(
         (
-            (WorkItem.due_date.isnot(None))
+            is_tracked
+            & (WorkItem.due_date.isnot(None))
             & (WorkItem.due_date < now)
             & (WorkItem.status != done_value),
             1,
         ),
         else_=0,
     )
+    # `bug` is itself a tracked type, so this needs no extra guard.
     one_if_open_bug = case(
         ((WorkItem.type == bug_value) & (WorkItem.status != done_value), 1),
         else_=0,
     )
     one_if_critical_open = case(
-        ((WorkItem.priority == critical_value) & (WorkItem.status != done_value), 1),
+        (is_tracked & (WorkItem.priority == critical_value) & (WorkItem.status != done_value), 1),
         else_=0,
     )
-    points = func.coalesce(WorkItem.story_points, 0)
+    points = case((is_tracked, func.coalesce(WorkItem.story_points, 0)), else_=0)
     points_done = case((WorkItem.status == done_value, points), else_=0)
-    estimated = func.coalesce(WorkItem.estimated_hours, 0)
-    logged = func.coalesce(WorkItem.logged_hours, 0)
+    estimated = case((is_not_epic, func.coalesce(WorkItem.estimated_hours, 0)), else_=0)
+    logged = case((is_not_epic, func.coalesce(WorkItem.logged_hours, 0)), else_=0)
 
     agg = (
         db.query(
-            func.count(WorkItem.id).label("total"),
+            func.coalesce(func.sum(one_if_tracked), 0).label("total"),
             func.coalesce(func.sum(one_if_done), 0).label("done"),
             func.coalesce(func.sum(one_if_overdue), 0).label("overdue"),
             func.coalesce(func.sum(one_if_open_bug), 0).label("open_bugs"),

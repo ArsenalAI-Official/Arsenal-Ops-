@@ -123,6 +123,7 @@ export function useWorkItemMutations(
         project_id: string | undefined;
         status: string;
         tags: string[];
+        sprint_id: number | null;
         epic_id: number | null;
         parent_id: number | null;
         due_date: string | null;
@@ -140,6 +141,9 @@ export function useWorkItemMutations(
         project_id: id,
         status: 'todo',
         tags: Array.isArray(form.tags) ? form.tags : [],
+        // null = backlog. The modal only offers a sprint for the tracked types,
+        // so anything else posts null and stays out of sprint counts.
+        sprint_id: form.sprint_id ?? null,
         epic_id: form.epic_id || null,
         parent_id: form.parent_id || null,
         due_date: form.due_date || null,

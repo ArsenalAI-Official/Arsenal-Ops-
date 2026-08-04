@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { CALENDAR_CLASS_NAMES } from '@/lib/calendarClassNames';
+import { isTrackedWorkItemType } from '@/types/workItems';
 
 export interface EditSprintFormValues {
   name: string;
@@ -18,6 +19,7 @@ export interface EditSprintFormValues {
 interface WorkItemLite {
   sprint_id: number | null;
   status: string;
+  type: string;
 }
 
 export interface EditSprintModalProps {
@@ -202,7 +204,11 @@ export const CompleteSprintConfirm = ({
   onConfirm,
 }: CompleteSprintConfirmProps) => {
   const sprint = sprints.find((s) => s.id === sprintId);
-  const sprintItems = workItems.filter((w) => w.sprint_id === sprintId);
+  // Tracked types only, so the "Completed / Incomplete" split shown here matches
+  // the sprint completion counts the backend reports for the same sprint.
+  const sprintItems = workItems.filter(
+    (w) => w.sprint_id === sprintId && isTrackedWorkItemType(w.type),
+  );
   const doneCount = sprintItems.filter((w) => w.status === 'done').length;
   const incompleteCount = sprintItems.length - doneCount;
   return (

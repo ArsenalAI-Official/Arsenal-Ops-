@@ -148,30 +148,60 @@ def seed(db):
     db.add_all(
         [
             WorkItem(
-                project_id=1, type="story", title="t1", status="todo", story_points=1, key="A-1"
-            ),
-            WorkItem(
-                project_id=1, type="story", title="t2", status="todo", story_points=2, key="A-2"
-            ),
-            WorkItem(
-                project_id=1, type="story", title="t3", status="todo", story_points=3, key="A-3"
+                project_id=1,
+                type="user_story",
+                title="t1",
+                status="todo",
+                story_points=1,
+                key="A-1",
             ),
             WorkItem(
                 project_id=1,
-                type="story",
+                type="user_story",
+                title="t2",
+                status="todo",
+                story_points=2,
+                key="A-2",
+            ),
+            WorkItem(
+                project_id=1,
+                type="user_story",
+                title="t3",
+                status="todo",
+                story_points=3,
+                key="A-3",
+            ),
+            WorkItem(
+                project_id=1,
+                type="user_story",
                 title="t4",
                 status="in_progress",
                 story_points=4,
                 key="A-4",
             ),
             WorkItem(
-                project_id=1, type="story", title="t5", status="done", story_points=5, key="A-5"
+                project_id=1,
+                type="user_story",
+                title="t5",
+                status="done",
+                story_points=5,
+                key="A-5",
             ),
             WorkItem(
-                project_id=1, type="story", title="t6", status="done", story_points=6, key="A-6"
+                project_id=1,
+                type="user_story",
+                title="t6",
+                status="done",
+                story_points=6,
+                key="A-6",
             ),
             WorkItem(
-                project_id=2, type="story", title="b1", status="done", story_points=5, key="B-1"
+                project_id=2,
+                type="user_story",
+                title="b1",
+                status="done",
+                story_points=5,
+                key="B-1",
             ),
         ]
     )
@@ -239,7 +269,12 @@ class TestStatsBatch:
     def test_null_status_buckets_as_todo(self, db, seed):
         db.add(
             WorkItem(
-                project_id=3, type="story", title="orphan", status=None, story_points=2, key="G-1"
+                project_id=3,
+                type="user_story",
+                title="orphan",
+                status=None,
+                story_points=2,
+                key="G-1",
             )
         )
         db.commit()
