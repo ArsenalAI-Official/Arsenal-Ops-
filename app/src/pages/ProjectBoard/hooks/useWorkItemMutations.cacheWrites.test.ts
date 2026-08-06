@@ -121,7 +121,7 @@ describe('useWorkItemMutations — createItemMutation request body', () => {
         priority: 'high',
         story_points: 5, // ignored for tasks
         assignee_id: 3,
-        sprint: 'Backlog',
+        sprint_id: null,
         epic_id: null,
         parent_id: null,
         due_date: '',
@@ -165,7 +165,7 @@ describe('useWorkItemMutations — createItemMutation request body', () => {
         priority: 'medium',
         story_points: 3,
         assignee_id: null,
-        sprint: 'Backlog',
+        sprint_id: null,
         epic_id: 0, // falsy → null
         parent_id: null,
         due_date: '2026-01-01',
@@ -202,7 +202,7 @@ describe('useWorkItemMutations — createItemMutation request body', () => {
         priority: 'medium',
         story_points: 0,
         assignee_id: null,
-        sprint: 'Backlog',
+        sprint_id: null,
         epic_id: null,
         parent_id: null,
         due_date: '',

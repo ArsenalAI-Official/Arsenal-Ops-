@@ -5,6 +5,7 @@ import type {
   SprintResponse,
   ProjectDetailResponse,
   PrdAnalysisResponse,
+  PrdAnalysisUpdate,
   DeveloperResponse,
   ProjectAnalyticsResponse,
   GoalResponse,
@@ -48,9 +49,10 @@ import type { HubWorkItem, ProjectOverview } from '../types';
  */
 export interface UseProjectDetailDataOptions {
   onArchitectureSaved?: () => void;
-  /** Themed confirm dialog from the parent's `useConfirm()`. Used to gate the
-   *  destructive remove-developer action. When omitted, removal proceeds
-   *  without a prompt (defensive default; the orchestrator always passes it). */
+  /** Themed confirm dialog from the parent's `useConfirm()`. Gates every
+   *  destructive action here: remove-developer, delete-PRD-analysis and
+   *  delete-architecture. When omitted those actions no-op rather than firing
+   *  unconfirmed (defensive default; the orchestrator always passes it). */
   confirm?: ConfirmFn;
 }
 export interface UseProjectDetailDataResult {
@@ -84,6 +86,16 @@ export interface UseProjectDetailDataResult {
     archId: number,
     updates: { mermaid_code?: string; name?: string; description?: string },
   ) => void;
+  /** Resolves once the edit is persisted; rejects on failure (the toast is
+   *  already raised here) so the editor can keep the form open. */
+  handleSavePrdAnalysis: (updates: PrdAnalysisUpdate) => Promise<void>;
+  isSavingPrdAnalysis: boolean;
+  /** Deletes the whole saved PRD analysis, which removes the Project Overview
+   *  section. Prompts via the themed confirm dialog first. */
+  handleDeletePrdAnalysis: () => Promise<void>;
+  /** Deletes an architecture variant. Deleting the selected one removes the
+   *  Selected Architecture section. Prompts first. */
+  handleDeleteArchitecture: (archId: number) => Promise<void>;
   isCurrentUserAdmin: () => boolean;
 }
 
@@ -523,6 +535,90 @@ export const useProjectDetailData = (
     saveArchitectureMutation.mutate({ archId, updates });
   };
 
+  // ── mutation: save PRD analysis edits ───────────────────────────────────
+  // Exposed as a promise (mutateAsync) rather than fire-and-forget `mutate`
+  // because the editor lives in PRDAnalysisSection and needs to know when to
+  // leave edit mode. The cache still belongs to this hook.
+  const savePrdAnalysisMutation = useMutation({
+    mutationFn: (updates: PrdAnalysisUpdate) =>
+      apiFetch<PrdAnalysisResponse>(`/api/prd/projects/${id}/analysis`, {
+        method: 'PUT',
+        body: JSON.stringify(updates),
+      }),
+    onSuccess: (saved) => {
+      // Write the server's copy straight into the cache so the section
+      // re-renders with the saved values before the invalidation round-trip.
+      queryClient.setQueryData(['hubData', id, 'prd'], saved);
+      toast.success('Project overview updated!');
+    },
+    onError: toastErrorHandler('update project overview'),
+    onSettled: () => {
+      invalidateProjectScope(queryClient, id);
+    },
+  });
+
+  const handleSavePrdAnalysis = async (updates: PrdAnalysisUpdate) => {
+    await savePrdAnalysisMutation.mutateAsync(updates);
+  };
+
+  // ── mutation: delete PRD analysis (removes the Overview section) ─────────
+  const deletePrdAnalysisMutation = useMutation({
+    mutationFn: () => apiFetch<void>(`/api/prd/projects/${id}/analysis`, { method: 'DELETE' }),
+    onSuccess: () => {
+      // Drop the cached analysis immediately so the section disappears without
+      // waiting for the refetch.
+      queryClient.setQueryData(['hubData', id, 'prd'], null);
+      toast.success('Project overview deleted');
+    },
+    onError: toastErrorHandler('delete project overview'),
+    onSettled: () => {
+      invalidateProjectScope(queryClient, id);
+    },
+  });
+
+  const handleDeletePrdAnalysis = async () => {
+    // Fail safe: a destructive delete never fires without an explicit
+    // confirmation (same rule as handleRemoveDeveloper).
+    if (!options?.confirm) return;
+    const confirmed = await options.confirm({
+      title: 'Delete Project Overview?',
+      description:
+        'This removes the saved PRD analysis (summary, features, requirements, costs, risks and timeline) from this project. Generated work items are not affected.',
+      destructive: true,
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
+    deletePrdAnalysisMutation.mutate();
+  };
+
+  // ── mutation: delete architecture (removes the Overview section) ─────────
+  const deleteArchitectureMutation = useMutation({
+    mutationFn: (archId: number) =>
+      apiFetch<void>(`/api/prd/architectures/${archId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Architecture deleted');
+    },
+    onError: toastErrorHandler('delete architecture'),
+    onSettled: () => {
+      // `selected_architecture` rides on the project payload, so the project +
+      // overview caches are what carry the removal.
+      invalidateProjectScope(queryClient, id);
+    },
+  });
+
+  const handleDeleteArchitecture = async (archId: number) => {
+    if (!options?.confirm) return;
+    const confirmed = await options.confirm({
+      title: 'Delete selected architecture?',
+      description:
+        'This removes the architecture and its diagram from this project. Work items already generated from it are not affected.',
+      destructive: true,
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
+    deleteArchitectureMutation.mutate(archId);
+  };
+
   return {
     project,
     isLoading,
@@ -547,6 +643,10 @@ export const useProjectDetailData = (
     handlePromoteToAdmin,
     handleDemoteFromAdmin,
     handleSaveArchitecture,
+    handleSavePrdAnalysis,
+    isSavingPrdAnalysis: savePrdAnalysisMutation.isPending,
+    handleDeletePrdAnalysis,
+    handleDeleteArchitecture,
     isCurrentUserAdmin,
   };
 };

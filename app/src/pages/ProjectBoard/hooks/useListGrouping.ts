@@ -25,8 +25,13 @@ export function useListGrouping(params: {
   sprints: SprintResponse[];
   id: string | undefined;
   showCompletedSprints: boolean;
+  /**
+   * Whether any search/filter narrows `filteredItems`. Empty sprint groups are
+   * only surfaced on the unfiltered view — see `listViewGroups`.
+   */
+  isFiltered: boolean;
 }) {
-  const { filteredItems, workItems, sprints, id, showCompletedSprints } = params;
+  const { filteredItems, workItems, sprints, id, showCompletedSprints, isFiltered } = params;
 
   const [listGroupBy, setListGroupBy] = useState<'sprint' | 'week'>(() => {
     if (typeof window === 'undefined') return 'sprint';
@@ -102,24 +107,35 @@ export function useListGrouping(params: {
     [sprints, isSprintCompleted, isSprintActive, showCompletedSprints],
   );
 
-  const listViewGroups = useMemo(
-    () =>
-      [
-        ...orderedListSprints.map((sprint) => ({
-          key: String(sprint.id),
-          label: sprint.name,
-          isCompleted: isSprintCompleted(sprint),
-          items: filteredItems.filter((item) => item.sprint_id === sprint.id),
-        })),
-        {
-          key: 'backlog',
-          label: 'Backlog',
-          isCompleted: false,
-          items: filteredItems.filter((item) => !item.sprint_id),
-        },
-      ].filter((g) => g.items.length > 0),
-    [orderedListSprints, filteredItems, isSprintCompleted],
-  );
+  // Sprint groups are kept even when they hold no items: the group header is the
+  // only place the complete/edit/delete sprint actions live, so dropping empty
+  // groups left an empty sprint stuck in the project with no way to manage it
+  // from this view. (Completed sprints stay governed by `showCompletedSprints`
+  // via `orderedListSprints`, so an empty completed sprint appears only when
+  // that toggle is on.)
+  //
+  // Two groups still collapse away when empty:
+  //   - ANY group while a search/filter is active. Mid-search, an empty header
+  //     says nothing about the sprint (its items just don't match) and every
+  //     non-matching sprint would crowd out the hits.
+  //   - Backlog, always. It carries no sprint actions and isn't a real sprint,
+  //     so a permanently-empty "Backlog" header would be pure noise.
+  const listViewGroups = useMemo(() => {
+    const sprintGroups = orderedListSprints
+      .map((sprint) => ({
+        key: String(sprint.id),
+        label: sprint.name,
+        isCompleted: isSprintCompleted(sprint),
+        items: filteredItems.filter((item) => item.sprint_id === sprint.id),
+      }))
+      .filter((g) => !isFiltered || g.items.length > 0);
+    const backlogItems = filteredItems.filter((item) => !item.sprint_id);
+    if (backlogItems.length === 0) return sprintGroups;
+    return [
+      ...sprintGroups,
+      { key: 'backlog', label: 'Backlog', isCompleted: false, items: backlogItems },
+    ];
+  }, [orderedListSprints, filteredItems, isSprintCompleted, isFiltered]);
 
   const listViewEpicGroups = useMemo(
     () => buildEpicGroups(filteredItems, workItems).groups,

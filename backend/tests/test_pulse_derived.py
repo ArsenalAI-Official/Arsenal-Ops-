@@ -335,12 +335,26 @@ class TestHealthScore:
         assert result["summary"]["healthScore"] == 100
         assert result["summary"]["healthStatus"] == "Healthy"
 
-    def test_small_issues_stay_healthy(self, db, admin_user):
-        """A couple of open bugs, no criticals/overdue → still ≥ 80."""
-        now = utcnow()
-        proj = _make_project(
-            db, created_at=now - timedelta(days=30), end_date=now + timedelta(days=30)
-        )
+    def test_small_issues_stay_healthy(self, db, admin_user, monkeypatch):
+        """A couple of open bugs, no criticals/overdue → still ≥ 80.
+
+        Uses fixed dates + a frozen ``utcnow`` (same pattern as
+        ``test_mid_issues_is_at_risk``) so the schedule bonus is deterministic.
+        It previously derived the window from the real "now": with
+        created_at = now-30d and end_date = now+30d the enumerated month count
+        and month_index — and therefore the bonus — depended on the calendar day
+        the suite ran on. Late in a month (e.g. the 31st) both dates fall inside
+        a 2-month window at month_index=1, so expected_time_pct dropped to 50,
+        the bonus hit +10.5, and the score clamped to 100 — outside the asserted
+        80-99 band.
+
+        With created_at=2026-04-15, end_date=2026-06-15 and "now" = 2026-05-21
+        the window enumerates to [April, May, June] (3 months) at month_index=2
+        → expected_time_pct = 66.67. delivery_pct = 71 → schedule_bonus =
+        (71 - 66.67) / 2 = +2.17. 2 open bugs → -4. score = round(98.17) = 98.
+        """
+        _freeze_pulse_utcnow(monkeypatch, datetime(2026, 5, 21, 12, 0, 0))
+        proj = _make_project(db, created_at=datetime(2026, 4, 15), end_date=datetime(2026, 6, 15))
         # 2 bugs open, 5 stories done. delivery_pct = 5/7 ~= 71.
         db.add_all(
             [

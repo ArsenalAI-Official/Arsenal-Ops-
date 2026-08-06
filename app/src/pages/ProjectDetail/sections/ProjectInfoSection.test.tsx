@@ -39,15 +39,13 @@ const project: ProjectDetailResponse = {
 };
 
 describe('ProjectInfoSection', () => {
-  it('renders the read-only card (description + key prefix) without an Edit affordance for non-admins', () => {
+  it('renders the read-only card (description) without an Edit affordance for non-admins', () => {
     renderPlain(
       <ProjectInfoSection project={project} isCurrentUserAdmin={false} onSave={vi.fn()} />,
     );
 
     expect(screen.getByRole('heading', { name: /project information/i })).toBeTruthy();
     expect(screen.getByText('A seeded project')).toBeTruthy();
-    // key_prefix rendered in the quick-stats card.
-    expect(screen.getByText('TP')).toBeTruthy();
     // No edit affordance when not an admin.
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
   });

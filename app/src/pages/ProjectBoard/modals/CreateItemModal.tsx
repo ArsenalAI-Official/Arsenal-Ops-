@@ -16,6 +16,7 @@ import {
   type WorkItemType,
 } from '@/lib/hierarchy/validateReparent';
 import { clampNonNegInt, blockNegativeKey } from '@/lib/inputUtils';
+import { isTrackedWorkItemType } from '@/types/workItems';
 
 export interface CreateItemFormValues {
   type: string;
@@ -24,7 +25,8 @@ export interface CreateItemFormValues {
   priority: string;
   story_points: number;
   assignee_id: number | null;
-  sprint: string;
+  /** Target sprint, or null for the backlog. Only set for tracked types. */
+  sprint_id: number | null;
   epic_id: number | null;
   parent_id: number | null;
   due_date: string;
@@ -51,9 +53,23 @@ interface WorkItemLite {
   epic_id?: number | null;
 }
 
+interface SprintLite {
+  id: number;
+  name: string;
+  /** Backend-computed display status: planning | active | completed | cancelled. */
+  status?: string | null;
+}
+
 export interface CreateItemModalProps {
   project: ProjectLite | null;
   workItems: WorkItemLite[];
+  /** Project sprints, for the Sprint picker. */
+  sprints: SprintLite[];
+  /**
+   * Sprint to preselect — the board's active sprint filter, so creating an item
+   * while viewing a sprint lands it in that sprint. `null` starts at Backlog.
+   */
+  defaultSprintId?: number | null;
   existingTags: string[];
   parseLocalDate: (dateString: string | undefined) => Date | undefined;
   isCreatingItem: boolean;
@@ -65,6 +81,8 @@ export interface CreateItemModalProps {
 const CreateItemModal = ({
   project,
   workItems,
+  sprints,
+  defaultSprintId = null,
   existingTags,
   parseLocalDate,
   isCreatingItem,
@@ -79,7 +97,7 @@ const CreateItemModal = ({
     priority: 'medium',
     story_points: 3,
     assignee_id: null,
-    sprint: 'Backlog',
+    sprint_id: defaultSprintId,
     epic_id: null,
     parent_id: null,
     due_date: '',
@@ -101,6 +119,23 @@ const CreateItemModal = ({
     }
     return excluded;
   }, [workItems]);
+
+  // Only the tracked types occupy a sprint — an epic spans sprints (and is
+  // excluded from sprint counts), while subtasks/test cases follow the parent
+  // they're created under in the WorkItemPanel.
+  const supportsSprint = isTrackedWorkItemType(createForm.type);
+
+  // Finished sprints are hidden so the picker can't quietly park new work in a
+  // closed sprint — unless one is already selected (a preselected board filter,
+  // or the user's own pick), which must never disappear from its own dropdown.
+  const sprintOptions = useMemo(
+    () =>
+      sprints.filter(
+        (s) =>
+          s.id === createForm.sprint_id || (s.status !== 'completed' && s.status !== 'cancelled'),
+      ),
+    [sprints, createForm.sprint_id],
+  );
 
   const handleCreateItem = () => {
     if (!createForm.title.trim()) {
@@ -235,6 +270,34 @@ const CreateItemModal = ({
               ))}
             </select>
           </div>
+          {supportsSprint && (
+            <div>
+              {/* Label wraps the control AND carries htmlFor — the existing
+                  label-per-field pattern in this file satisfies neither, and
+                  this is a new field, so don't add to the a11y backlog. */}
+              <label htmlFor="create-item-sprint" className="block">
+                <span className="text-xs font-medium text-[#737373] block mb-1.5">Sprint</span>
+                <select
+                  id="create-item-sprint"
+                  value={createForm.sprint_id ?? ''}
+                  onChange={(e) =>
+                    setCreateForm((f) => ({
+                      ...f,
+                      sprint_id: e.target.value ? parseInt(e.target.value) : null,
+                    }))
+                  }
+                  className="w-full h-10 bg-[rgba(255,255,255,0.025)] border border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl px-3 text-sm"
+                >
+                  <option value="">Backlog (no sprint)</option>
+                  {sprintOptions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.status && s.status !== 'active' ? `${s.name} (${s.status})` : s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
         </div>
         {(fieldSupportsType(createForm.type as WorkItemType, 'epic_id') ||
           fieldSupportsType(createForm.type as WorkItemType, 'parent_id')) && (

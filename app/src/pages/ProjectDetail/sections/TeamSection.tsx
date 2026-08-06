@@ -63,10 +63,10 @@ const TeamSection = ({
             </div>
             <div>
               <h3 className="font-semibold text-white">Project Team</h3>
-              <p className="text-xs text-[#737373]">{developers.length} developers assigned</p>
+              <p className="text-xs text-[#737373]">{developers.length} members</p>
             </div>
           </div>
-          {/* Add Developer — restricted to project admins + system admins.
+          {/* Add Member — restricted to project admins + system admins.
               Mirrors the row-level controls (promote/demote/remove) below
               which already gate on `isCurrentUserAdmin`. Backend gate lives
               on POST /{project_id}/developers via `require_project_admin`. */}
@@ -78,21 +78,21 @@ const TeamSection = ({
               size="sm"
             >
               <Plus className="w-4 h-4 mr-2" />
-              Add Developer
+              Add Member
             </Button>
           )}
         </div>
         {developers.length === 0 ? (
           <div className="text-center py-10 bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-2xl">
             <Users className="w-10 h-10 text-[#334155] mx-auto mb-3" />
-            <p className="text-[#737373]">No developers assigned yet</p>
+            <p className="text-[#737373]">No members yet</p>
             {isCurrentUserAdmin && (
               <Button
                 onClick={() => setShowAddDeveloper(true)}
                 variant="ghost"
                 className="text-[#E0B954] mt-2"
               >
-                Add your first developer
+                Add your first member
               </Button>
             )}
           </div>
@@ -172,24 +172,24 @@ const TeamSection = ({
         )}
       </div>
 
-      {/* Add Developer Modal */}
+      {/* Add Member Modal */}
       {effectiveShowAddDeveloper && (
         <Modal
           open
           onClose={() => setShowAddDeveloper(false)}
-          title="Add Developer"
+          title="Add Member"
           maxWidthClass="max-w-md"
           closeOnBackdrop={false}
         >
           <div className="p-5 space-y-4">
             <div>
-              <label className="text-xs font-medium text-[#737373] block mb-1.5">Developer</label>
+              <label className="text-xs font-medium text-[#737373] block mb-1.5">Member</label>
               <select
                 value={newDeveloper.developer_id}
                 onChange={(e) => setNewDeveloper((d) => ({ ...d, developer_id: e.target.value }))}
                 className="w-full h-10 bg-[rgba(255,255,255,0.025)] border border-[rgba(255,255,255,0.07)] text-[#f5f5f5] rounded-xl px-3 text-sm"
               >
-                <option value="">Select a developer</option>
+                <option value="">Select a member</option>
                 {availableDevelopers.map((dev) => (
                   <option key={dev.id} value={dev.id}>
                     {dev.name} ({dev.email})
@@ -215,7 +215,7 @@ const TeamSection = ({
                 onChange={(e) =>
                   setNewDeveloper((d) => ({ ...d, responsibilities: e.target.value }))
                 }
-                placeholder="What will this developer work on?"
+                placeholder="What will this member work on?"
                 className="bg-[rgba(255,255,255,0.025)] border-[rgba(255,255,255,0.07)] text-[#F4F6FF] rounded-xl min-h-[80px]"
               />
             </div>
@@ -234,7 +234,7 @@ const TeamSection = ({
               className="bg-gradient-to-r from-[#E0B954] to-[#B8872A] hover:from-[#C79E3B] hover:to-[#B8872A] text-white rounded-xl font-medium shadow-lg shadow-[#B8872A]/20 disabled:opacity-50"
             >
               <Plus className="w-4 h-4 mr-2" />
-              Add Developer
+              Add Member
             </Button>
           </div>
         </Modal>

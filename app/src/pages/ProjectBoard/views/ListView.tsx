@@ -338,31 +338,39 @@ const ListView = ({
                 )}
               </div>
 
-              {!isCollapsed && (
-                <>
-                  {sortHeaderRow}
-                  {/* Table rows */}
-                  {(listItemComparator
-                    ? [...group.items].sort(listItemComparator)
-                    : group.items
-                  ).map((item) => {
-                    const typeInfo = typeConfig[item.type] || typeConfig.task!;
-                    const priorityStyle = priorityColors[item.priority] || priorityColors.medium!;
-                    return (
-                      <WorkItemRow
-                        key={item.id}
-                        item={item}
-                        typeInfo={typeInfo}
-                        priorityStyle={priorityStyle}
-                        canWriteTracker={canWriteTracker}
-                        onStatusChange={onStatusChange}
-                        onPrefetchComments={onPrefetchComments}
-                        onOpenItem={onOpenItem}
-                      />
-                    );
-                  })}
-                </>
-              )}
+              {!isCollapsed &&
+                (group.items.length === 0 ? (
+                  /* Empty sprints are listed so they stay manageable (the header
+                     owns complete/edit/delete), so they need a body — the sort
+                     header alone would read as a broken table. */
+                  <div className="px-5 py-4 text-xs text-[#555555] border-t border-[rgba(255,255,255,0.05)]">
+                    No items in this sprint yet.
+                  </div>
+                ) : (
+                  <>
+                    {sortHeaderRow}
+                    {/* Table rows */}
+                    {(listItemComparator
+                      ? [...group.items].sort(listItemComparator)
+                      : group.items
+                    ).map((item) => {
+                      const typeInfo = typeConfig[item.type] || typeConfig.task!;
+                      const priorityStyle = priorityColors[item.priority] || priorityColors.medium!;
+                      return (
+                        <WorkItemRow
+                          key={item.id}
+                          item={item}
+                          typeInfo={typeInfo}
+                          priorityStyle={priorityStyle}
+                          canWriteTracker={canWriteTracker}
+                          onStatusChange={onStatusChange}
+                          onPrefetchComments={onPrefetchComments}
+                          onOpenItem={onOpenItem}
+                        />
+                      );
+                    })}
+                  </>
+                ))}
             </div>
           );
         })

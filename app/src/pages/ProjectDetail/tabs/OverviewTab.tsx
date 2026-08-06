@@ -3,6 +3,7 @@ import type {
   ProjectLinkResponse,
   ProjectArchitectureResponse,
   PrdAnalysisResponse,
+  PrdAnalysisUpdate,
   ProjectDetailResponse,
 } from '@/client';
 import ArchitectureSection from '../sections/ArchitectureSection';
@@ -22,7 +23,15 @@ interface OverviewTabProps {
   links: ProjectLinkResponse[];
   linksLoading: boolean;
   onSaveEdit: (editForm: Partial<ProjectDetailResponse>) => void;
+  /** Persists hand-edits to the PRD-generated Project Overview. Resolves on
+   *  success, rejects on failure (the toast is raised by the page's mutation). */
+  onSaveAnalysis: (updates: PrdAnalysisUpdate) => Promise<void>;
+  isSavingAnalysis: boolean;
+  /** Deletes the saved PRD analysis — removes the Project Overview section. */
+  onDeleteAnalysis: () => void;
   onEditArchitecture: (arch: ProjectArchitectureResponse) => void;
+  /** Deletes the selected architecture — removes the Architecture section. */
+  onDeleteArchitecture: (archId: number) => void;
   /** Undefined when the user lacks `project.board` — hides the "AI Generate"
    *  / Open Board entry point inside ArchitectureSection. */
   onOpenBoard?: () => void;
@@ -43,7 +52,11 @@ const OverviewTab = ({
   links,
   linksLoading,
   onSaveEdit,
+  onSaveAnalysis,
+  isSavingAnalysis,
+  onDeleteAnalysis,
   onEditArchitecture,
+  onDeleteArchitecture,
   onOpenBoard,
   onAddDeveloper,
   onRemoveDeveloper,
@@ -77,43 +90,16 @@ const OverviewTab = ({
             ))}
           </div>
         </div>
-        {/* 4 Stat cards skeleton */}
-        <div className="grid grid-cols-4 gap-3">
-          {[...Array(4)].map((_, i) => (
-            <div
-              key={i}
-              className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-xl p-4"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-[rgba(255,255,255,0.05)]" />
-                <div>
-                  <div className="h-7 w-12 bg-[rgba(255,255,255,0.07)] rounded mb-1" />
-                  <div className="h-3 w-20 bg-[rgba(255,255,255,0.04)] rounded" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-        {/* PRD/Project Overview skeleton */}
+        {/* PRD/Project Overview skeleton — collapsed-height header only, since
+            the section renders collapsed by default. */}
         <div className="bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] rounded-2xl p-5">
-          <div className="flex items-center gap-3 mb-5">
+          <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[rgba(255,255,255,0.06)]" />
             <div>
               <div className="h-4 w-36 bg-[rgba(255,255,255,0.07)] rounded mb-1" />
               <div className="h-3 w-28 bg-[rgba(255,255,255,0.04)] rounded" />
             </div>
           </div>
-          <div className="space-y-2 mb-4">
-            <div className="h-3 w-full bg-[rgba(255,255,255,0.05)] rounded" />
-            <div className="h-3 w-5/6 bg-[rgba(255,255,255,0.05)] rounded" />
-            <div className="h-3 w-4/6 bg-[rgba(255,255,255,0.04)] rounded" />
-          </div>
-          <div className="flex flex-wrap gap-2 mb-4">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="h-6 w-24 bg-[rgba(255,255,255,0.04)] rounded-full" />
-            ))}
-          </div>
-          <div className="h-32 bg-[rgba(255,255,255,0.025)] rounded-xl" />
         </div>
       </div>
     );
@@ -134,6 +120,10 @@ const OverviewTab = ({
             prdAnalysis={prdAnalysis}
             projectId={project.id}
             projectName={project.name}
+            isCurrentUserAdmin={isCurrentUserAdmin}
+            onSaveAnalysis={onSaveAnalysis}
+            isSavingAnalysis={isSavingAnalysis}
+            onDeleteAnalysis={onDeleteAnalysis}
           />
         )}
 
@@ -142,6 +132,7 @@ const OverviewTab = ({
           <ArchitectureSection
             architecture={project.selected_architecture}
             onEdit={onEditArchitecture}
+            onDelete={onDeleteArchitecture}
             isCurrentUserAdmin={isCurrentUserAdmin}
             onOpenBoard={onOpenBoard}
           />

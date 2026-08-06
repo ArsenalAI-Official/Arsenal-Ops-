@@ -2385,10 +2385,16 @@ def complete_sprint(
     sprint.status = SprintStatus.COMPLETED.value
     sprint.completed_at = utcnow()
 
-    # Calculate velocity (completed story points)
+    # Calculate velocity (completed story points). Tracked types only, matching
+    # the sprint completion counts in `list_sprints` — epic points are a rollup
+    # of their children and subtask/test_case points count through their parent.
     completed_points = (
         db.query(func.sum(WorkItem.story_points))
-        .filter(WorkItem.sprint_id == sprint_id, WorkItem.status == WorkItemStatus.DONE.value)
+        .filter(
+            WorkItem.sprint_id == sprint_id,
+            WorkItem.status == WorkItemStatus.DONE.value,
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
+        )
         .scalar()
         or 0
     )
@@ -2757,6 +2763,13 @@ def list_project_sprints(
                 func.sum(case((WorkItem.status == WorkItemStatus.DONE.value, 1), else_=0)).label(
                     "done"
                 ),
+                # Every tracked item in the sprint, whatever its status. The three
+                # sums above cover only todo/in_progress/done, so deriving the
+                # total from them dropped `in_review` and `backlog` items — which
+                # `total_points` (an unconditional SUM) counted regardless. That
+                # made `done_count / total_items` RISE when an item moved to
+                # in_review, because the item left the denominator.
+                func.count(WorkItem.id).label("total"),
                 func.sum(WorkItem.story_points).label("total_points"),
                 func.sum(
                     case(
@@ -2765,7 +2778,14 @@ def list_project_sprints(
                     )
                 ).label("completed_points"),
             )
-            .filter(WorkItem.sprint_id.in_(sprint_ids))
+            # Only the tracked types count toward a sprint's completion. An epic
+            # is a rollup container whose points/hours already come from its
+            # children, and a subtask/test_case is counted through its parent —
+            # including any of them double-counts the same work.
+            .filter(
+                WorkItem.sprint_id.in_(sprint_ids),
+                WorkItem.type.in_(EPIC_CHILD_TYPES),
+            )
             .group_by(WorkItem.sprint_id)
             .all()
         )
@@ -2774,6 +2794,7 @@ def list_project_sprints(
                 "todo": int(row.todo or 0),
                 "in_progress": int(row.in_progress or 0),
                 "done": int(row.done or 0),
+                "total": int(row.total or 0),
                 "total_points": int(row.total_points or 0),
                 "completed_points": int(row.completed_points or 0),
             }
@@ -2782,11 +2803,19 @@ def list_project_sprints(
     for sprint in sprints:
         stats = counts_by_sprint.get(
             sprint.id,
-            {"todo": 0, "in_progress": 0, "done": 0, "total_points": 0, "completed_points": 0},
+            {
+                "todo": 0,
+                "in_progress": 0,
+                "done": 0,
+                "total": 0,
+                "total_points": 0,
+                "completed_points": 0,
+            },
         )
         todo_count = stats["todo"]
         in_progress_count = stats["in_progress"]
         done_count = stats["done"]
+        total_count = stats["total"]
         total_points = stats["total_points"]
         completed_points = stats["completed_points"]
 
@@ -2800,7 +2829,7 @@ def list_project_sprints(
                 "end_date": sprint.end_date.isoformat() if sprint.end_date else None,
                 "capacity_hours": sprint.capacity_hours,
                 "velocity": sprint.velocity,
-                "total_items": todo_count + in_progress_count + done_count,
+                "total_items": total_count,
                 "todo_count": todo_count,
                 "in_progress_count": in_progress_count,
                 "done_count": done_count,
@@ -2822,6 +2851,9 @@ def _compute_burndown(items: list, start_day, end_day) -> list[dict]:
     before the day), so tickets created later never show as "remaining" on
     earlier days. ``remaining`` = existing-minus-done-by-that-day; ``completed``
     = cumulative done-by-that-day.
+
+    Callers pass TRACKED items only (``EPIC_CHILD_TYPES``) — this counts rows, so
+    including epics alongside their children would inflate every point.
     """
     from datetime import timedelta
 
@@ -2860,13 +2892,23 @@ def get_project_analytics(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Get all work items for the project. Eager-load assignee so the
-    # team-performance loop below (item.assignee.name) doesn't lazy-load a
-    # Developer per distinct assignee (N+1).
+    # Get the project's TRACKED work items — every figure below (the status /
+    # type / priority distributions, velocity, burndown, team performance and the
+    # totals) is a progress metric, so all of them are scoped to the same four
+    # types the board and sprint completion count. Including epics would
+    # double-count their children, and subtasks/test_cases are counted through
+    # their parent.
+    #
+    # Eager-load assignee so the team-performance loop below
+    # (item.assignee.name) doesn't lazy-load a Developer per distinct assignee
+    # (N+1).
     items = (
         db.query(WorkItem)
         .options(selectinload(WorkItem.assignee))
-        .filter(WorkItem.project_id == project_id)
+        .filter(
+            WorkItem.project_id == project_id,
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
+        )
         .all()
     )
 
@@ -2999,7 +3041,16 @@ def get_project_burndown(
     if (end_day - start_day).days > 366:
         raise HTTPException(status_code=422, detail="Range too large (max 366 days).")
 
-    items = db.query(WorkItem).filter(WorkItem.project_id == project_id).all()
+    # Tracked types only — same population as the analytics endpoint's burndown,
+    # so the Tracker tab's range filter can't disagree with the default window.
+    items = (
+        db.query(WorkItem)
+        .filter(
+            WorkItem.project_id == project_id,
+            WorkItem.type.in_(EPIC_CHILD_TYPES),
+        )
+        .all()
+    )
     return {"burndown_data": _compute_burndown(items, start_day, end_day)}
 
 

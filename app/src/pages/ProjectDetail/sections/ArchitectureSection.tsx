@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Wrench,
   Eye,
+  Trash2,
 } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import type { ProjectArchitectureResponse } from '@/client';
@@ -22,6 +23,10 @@ const MermaidRenderer = lazy(() => import('@/components/MermaidRenderer'));
 interface ArchitectureSectionProps {
   architecture: ProjectArchitectureResponse;
   onEdit: (arch: ProjectArchitectureResponse) => void;
+  /** Deletes this architecture, which removes the whole section (the Overview
+   *  renders it only while a variant is selected). Owns its own confirmation
+   *  prompt at the page level. */
+  onDelete: (archId: number) => void;
   /** Optional — when undefined the "AI Generate" button (which navigates to
    *  the board) is hidden. Parent passes undefined when the user lacks the
    *  `project.board` cap. */
@@ -37,6 +42,7 @@ interface ArchitectureSectionProps {
 const ArchitectureSection = ({
   architecture: arch,
   onEdit,
+  onDelete,
   onOpenBoard,
   isCurrentUserAdmin,
 }: ArchitectureSectionProps) => {
@@ -55,15 +61,26 @@ const ArchitectureSection = ({
         </div>
         <div className="flex gap-2">
           {isCurrentUserAdmin && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onEdit(arch)}
-              className="text-[#737373] hover:text-white"
-            >
-              <Pencil className="w-4 h-4 mr-2" />
-              Edit
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onEdit(arch)}
+                className="text-[#737373] hover:text-white"
+              >
+                <Pencil className="w-4 h-4 mr-2" />
+                Edit
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onDelete(arch.id)}
+                className="text-[#737373] hover:text-[#F87171]"
+              >
+                <Trash2 className="w-4 h-4 mr-2" />
+                Delete
+              </Button>
+            </>
           )}
           {onOpenBoard && (
             <Button
