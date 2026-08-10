@@ -1,7 +1,7 @@
 import { X, Search, ListFilter, Check } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { isTrackedWorkItemType } from '@/types/workItems';
+import { isBoardVisibleType } from '@/types/workItems';
 import type { Project } from '../hooks/useBoardData';
 
 interface TypeConfigEntry {
@@ -112,11 +112,11 @@ const BoardFilterMenu = ({
                 <p className="text-[10px] font-semibold text-[#555] uppercase tracking-wider px-1 mb-1">
                   Type
                 </p>
-                {/* Only the tracked types are ever rows on the board/list, so
-                    the others aren't filterable here — offering them would just
-                    filter the board down to nothing. */}
+                {/* Subtasks and test cases are never rows on the board/list, so
+                    they aren't filterable here — picking one would filter the
+                    board down to nothing. */}
                 {Object.entries(typeConfig)
-                  .filter(([key]) => isTrackedWorkItemType(key))
+                  .filter(([key]) => isBoardVisibleType(key))
                   .map(([key, config]) => {
                     const checked = filterTypes.includes(key);
                     return (
