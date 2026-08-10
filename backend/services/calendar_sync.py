@@ -100,6 +100,35 @@ def reconcile_developer_events(
     return {"inserted": inserted, "updated": updated, "deleted": deleted}
 
 
+def _build_project_index(db: Session) -> dict[str, str]:
+    """Map each real project's normalized name → its canonical name.
+
+    Used to VALIDATE the project parsed from a meeting title against the actual
+    projects table, so an arbitrary word before the first "-" can't become a
+    phantom project tag. Built once per sync run (one query).
+    """
+    from models.project import Project
+
+    index: dict[str, str] = {}
+    for (name,) in db.query(Project.name).all():
+        if name and name.strip():
+            index[name.strip().lower()] = name
+    return index
+
+
+def _validate_project(candidate: str | None, project_index: dict[str, str]) -> str | None:
+    """Return the canonical project name if `candidate` (parsed from a meeting
+    title) matches a real project, case-insensitively; else None (untagged).
+
+    Matching by name is intentional — that's what shows up in meeting titles.
+    Whitespace/case are normalized; anything that isn't a real project name
+    falls through to None so we never tag a meeting with a made-up project.
+    """
+    if not candidate:
+        return None
+    return project_index.get(candidate.strip().lower())
+
+
 def sync_all_developers(
     db: Session,
     service,
@@ -111,6 +140,10 @@ def sync_all_developers(
     A failure for one developer is logged and skipped — one bad calendar
     shouldn't abort the whole run. Commits once at the end. Returns aggregate
     stats. Assumes service.is_configured() — the caller checks that and no-ops.
+
+    The project parsed from each meeting title is validated against the real
+    projects table here (via `_build_project_index`), so only titles naming an
+    actual project get tagged; the rest are stored untagged (project=None).
     """
     developers = (
         db.query(Developer)
@@ -118,10 +151,16 @@ def sync_all_developers(
         .all()
     )
 
+    project_index = _build_project_index(db)
+
     totals = {"developers": 0, "inserted": 0, "updated": 0, "deleted": 0, "failed": 0}
     for dev in developers:
         try:
             events = service.get_events(dev.email, window_start, window_end)
+            # Validate each event's title-parsed project against real projects;
+            # an unrecognized prefix becomes untagged (None).
+            for ev in events:
+                ev["project"] = _validate_project(ev.get("project"), project_index)
             stats = reconcile_developer_events(db, dev.id, events, window_start, window_end)
             totals["developers"] += 1
             totals["inserted"] += stats["inserted"]

@@ -441,6 +441,68 @@ def test_reconcile_deletes_cancelled_event(db):
     assert {r.google_event_id for r in remaining} == {"a"}
 
 
+# =================== 3b. project validation (against real projects) =========
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [
+        ("Quoris", "Quoris"),  # exact match → canonical
+        ("quoris", "Quoris"),  # case-insensitive
+        ("  QUORIS ", "Quoris"),  # trimmed
+        ("AAI GTM", "AAI GTM"),  # multi-word project name
+        ("Ghost", None),  # not a real project → untagged
+        ("", None),  # empty candidate
+        (None, None),  # no candidate
+    ],
+)
+def test_validate_project(candidate, expected):
+    from services.calendar_sync import _validate_project
+
+    index = {"quoris": "Quoris", "aai gtm": "AAI GTM"}
+    assert _validate_project(candidate, index) == expected
+
+
+def test_sync_validates_project_against_projects_table(db, monkeypatch):
+    """sync_all_developers tags a meeting only when its title names a real
+    project; an unrecognized prefix is stored untagged (project=None)."""
+    import services.calendar_sync as cs
+    from models.developer import Developer
+    from services.calendar_sync import sync_all_developers
+
+    # Pretend the projects table has exactly one project, "Quoris".
+    monkeypatch.setattr(cs, "_build_project_index", lambda _db: {"quoris": "Quoris"})
+
+    dev = Developer(name="Dev", email="val@arsenalai.com", is_external=False)
+    db.add(dev)
+    db.commit()
+
+    class FakeService:
+        def get_events(self, email, start, end):
+            return [
+                # Candidate "Quoris" — matches a real project.
+                _parsed(
+                    "a",
+                    datetime(2026, 6, 8, 9),
+                    datetime(2026, 6, 8, 10),
+                    title="Quoris - standup",
+                    project="Quoris",
+                ),
+                # Candidate "Ghost" — no such project → must end up untagged.
+                _parsed(
+                    "b",
+                    datetime(2026, 6, 8, 11),
+                    datetime(2026, 6, 8, 12),
+                    title="Ghost - sync",
+                    project="Ghost",
+                ),
+            ]
+
+    sync_all_developers(db, FakeService(), WS, WE)
+
+    rows = {r.google_event_id: r for r in db.query(CalendarEvent).all()}
+    assert rows["a"].project == "Quoris"  # validated → canonical name
+    assert rows["b"].project is None  # not a real project → untagged
+
+
 # =================== 4. capacity integration ===================
 def test_capacity_includes_meeting_hours(db):
     from models.calendar_event import CalendarEvent as CE

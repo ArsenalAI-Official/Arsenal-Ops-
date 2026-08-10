@@ -62,10 +62,12 @@ class CalendarEvent(Base):
     # default / private
     visibility: Mapped[str] = mapped_column(String(20), default="default", nullable=False)
 
-    # Project this meeting belongs to, parsed from the title's
-    # `project_name-purpose` convention (the text before the first "-"). NULL
-    # when the title doesn't follow the convention or the event is private
-    # (its title is masked, so there's nothing to parse). Derived at sync time.
+    # Project this meeting belongs to. Parsed from the title's
+    # `project_name-purpose` convention (text before the first "-") and then
+    # VALIDATED against the real projects table at sync time — stored as the
+    # canonical project name, or NULL when it matches no real project, the title
+    # doesn't follow the convention, or the event is private (masked title,
+    # nothing to parse). It's a validated name, not a foreign key.
     project: Mapped[str | None] = mapped_column(String(255))
 
     # Whether these meeting hours are billable. Dormant for now — always False

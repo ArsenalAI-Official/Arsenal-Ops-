@@ -107,18 +107,23 @@ def test_status_reports_configured_and_counts(test_client, db, admin_user, monke
     week_start, _ = week_boundaries()
     # One event inside the current capacity week counts; the rest of the
     # snapshot is derived live.
-    db.add(
-        CalendarEvent(
-            developer_id=1,
-            google_event_id="e1",
-            title="Standup",
-            start_at=week_start + timedelta(days=1, hours=9),
-            end_at=week_start + timedelta(days=1, hours=10),
-            is_all_day=False,
-            response_status="accepted",
-            visibility="default",
+    # Same meeting on BOTH developers' calendars (shared google_event_id "e1"),
+    # plus a second distinct meeting "e2" on dev 1. event_count must count
+    # DISTINCT meetings (2), not the 3 rows — a shared all-hands shouldn't
+    # inflate the number by its attendee count.
+    for dev_id, gid, hour in [(1, "e1", 9), (2, "e1", 9), (1, "e2", 11)]:
+        db.add(
+            CalendarEvent(
+                developer_id=dev_id,
+                google_event_id=gid,
+                title="Standup" if gid == "e1" else "Design review",
+                start_at=week_start + timedelta(days=1, hours=hour),
+                end_at=week_start + timedelta(days=1, hours=hour + 1),
+                is_all_day=False,
+                response_status="accepted",
+                visibility="default",
+            )
         )
-    )
     db.commit()
     monkeypatch.setattr(cal_router.google_calendar_service, "is_configured", lambda: True)
 
@@ -129,7 +134,7 @@ def test_status_reports_configured_and_counts(test_client, db, admin_user, monke
     body = resp.json()
     assert body["configured"] is True
     assert body["developer_count"] == 2
-    assert body["event_count"] == 1
+    assert body["event_count"] == 2  # 3 rows, 2 distinct meetings (e1 shared)
     assert body["window_start"]
     assert body["window_end"]
 
