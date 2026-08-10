@@ -30,25 +30,41 @@ export const WORK_ITEM_TYPES = [
 export const WORK_ITEM_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done'] as const;
 export const WORK_ITEM_PRIORITIES = ['high', 'medium', 'low', 'critical'] as const;
 
-// The types that participate in STATUS TRACKING: the board's kanban columns and
-// their count badges, the list/epic rows, the board header stats and the sprint
-// completion numbers. Mirrors the backend's `EPIC_CHILD_TYPES`
-// (backend/models/work_item.py) — keep the two in sync.
+// DISPLAY vs COUNTING are two different questions, and the two lists below are
+// deliberately different. Don't collapse them: hiding a type is not the same as
+// declining to count it.
+
+// What RENDERS as a card/row on the board, list and epic views.
 //
-// The other three types are deliberately absent because each is already
-// represented by one of these four: an `epic` is a rollup container (it renders
-// as an Epic-view section header with its own "Open epic" affordance, and its
-// hours/points are summed from its children), while a `subtask` or `test_case`
-// lives nested under its parent in the WorkItemPanel. Counting any of them
-// would double-count the same work.
+// Epics are shown: they're real items a user opens, drags and owns, and hiding
+// them made a backlog of epics look like an empty board. Only `subtask` and
+// `test_case` are absent, because each is reachable nested under its parent in
+// the WorkItemPanel ("Subtasks" / "Test Cases" sections) and would otherwise
+// appear twice.
+export const BOARD_VISIBLE_TYPES = ['epic', 'user_story', 'task', 'bug', 'change_order'] as const;
+
+// What COUNTS toward progress metrics: sprint completion, analytics, project
+// completion percentages, admin dashboards and pulse. Mirrors the backend's
+// `EPIC_CHILD_TYPES` (backend/models/work_item.py) — keep the two in sync.
+//
+// An epic is excluded here (though still displayed) because its points and hours
+// are a rollup of its children, so counting it alongside them double-counts the
+// same work and drags completion percentages toward the epic's own status.
+// Subtasks and test cases are counted through their parent.
 export const TRACKED_WORK_ITEM_TYPES = ['user_story', 'task', 'bug', 'change_order'] as const;
 
 export type WorkItemType = (typeof WORK_ITEM_TYPES)[number];
 export type WorkItemStatus = (typeof WORK_ITEM_STATUSES)[number];
 export type WorkItemPriority = (typeof WORK_ITEM_PRIORITIES)[number];
 export type TrackedWorkItemType = (typeof TRACKED_WORK_ITEM_TYPES)[number];
+export type BoardVisibleType = (typeof BOARD_VISIBLE_TYPES)[number];
 
-/** True for the four types that count toward status/sprint tracking. */
+/** True for the types that render as a card/row on the board. */
+export function isBoardVisibleType(type: string): type is BoardVisibleType {
+  return (BOARD_VISIBLE_TYPES as readonly string[]).includes(type);
+}
+
+/** True for the four types that count toward progress/sprint metrics. */
 export function isTrackedWorkItemType(type: string): type is TrackedWorkItemType {
   return (TRACKED_WORK_ITEM_TYPES as readonly string[]).includes(type);
 }

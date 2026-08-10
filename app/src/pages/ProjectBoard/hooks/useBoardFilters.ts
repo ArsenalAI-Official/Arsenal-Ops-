@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import { isTrackedWorkItemType, type WorkItem } from '@/types/workItems';
+import { isBoardVisibleType, type WorkItem } from '@/types/workItems';
 
 /**
  * Owns the board's filter layer: search text, the type/priority/assignee/tag
@@ -66,13 +66,14 @@ export function useBoardFilters(
   const filteredItems = useMemo(
     () =>
       workItems.filter((item) => {
-        // Only the four tracked types are rows on the board/epic/list views, so
-        // the cards and the column count badges describe the same population.
-        // Epics render as Epic-view section headers instead (built from the raw
-        // `workItems`, which still carries them); subtasks and test cases live
-        // nested under their parent in the WorkItemPanel. See
-        // TRACKED_WORK_ITEM_TYPES for why counting those would double-count.
-        if (!isTrackedWorkItemType(item.type)) return false;
+        // Epics DO render here alongside stories/tasks/bugs/change orders — they
+        // are items you open, drag and own, and dropping them made a backlog of
+        // epics read as an empty board. They're merely excluded from the progress
+        // METRICS (see TRACKED_WORK_ITEM_TYPES), which is a separate question.
+        //
+        // Subtasks and test cases stay out: each is reachable nested under its
+        // parent in the WorkItemPanel, so listing them here would double up.
+        if (!isBoardVisibleType(item.type)) return false;
         if (searchQuery) {
           const searchLower = searchQuery.toLowerCase();
           const titleMatch = item.title.toLowerCase().includes(searchLower);
