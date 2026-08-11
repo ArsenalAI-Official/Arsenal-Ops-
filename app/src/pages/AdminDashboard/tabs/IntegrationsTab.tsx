@@ -1,4 +1,12 @@
-import { CalendarClock, CheckCircle2, AlertTriangle, RefreshCw, Plug, PlugZap } from 'lucide-react';
+import {
+  CalendarClock,
+  CheckCircle2,
+  AlertTriangle,
+  KeyRound,
+  RefreshCw,
+  Plug,
+  PlugZap,
+} from 'lucide-react';
 import type { CalendarStatusResponse } from '@/client';
 import { Button } from '@/components/ui/button';
 import type { WorkforceIntegrationSafe } from '../types';
@@ -15,6 +23,9 @@ interface IntegrationsTabProps {
   onDisconnect: () => void;
   onSync: () => void;
   onRefreshClients: () => void;
+  // QuickBooks Time (Workforce visibility) — server-configured via env
+  // var; the section inside the QuickBooks card only reports the state.
+  qbtimeConfigured: boolean;
   // Google Calendar card — service-account integration (no connect flow).
   calendarLoading: boolean;
   calendarStatus: CalendarStatusResponse | null;
@@ -114,6 +125,7 @@ const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
   onDisconnect,
   onSync,
   onRefreshClients,
+  qbtimeConfigured,
   calendarLoading,
   calendarStatus,
   isCalendarSyncing,
@@ -145,7 +157,7 @@ const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
               )}
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">QuickBooks Time</h3>
+              <h3 className="text-sm font-semibold text-white">QuickBooks</h3>
               <p className="text-xs text-[#737373] mt-0.5">
                 Sync logged hours to QuickBooks under each project's tagged client.
               </p>
@@ -190,6 +202,8 @@ const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   Disconnect
                 </Button>
               </div>
+
+              <QbTimeSection configured={qbtimeConfigured} />
             </>
           ) : (
             <>
@@ -299,6 +313,54 @@ function GoogleCalendarCard({ loading, status, isSyncing, onSync }: GoogleCalend
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+// QuickBooks Time — the Workforce-visibility upgrade. Server-configured
+// via the QBTIME_ACCESS_TOKEN env var (like the Google Calendar service
+// account): no connect flow, this section only reports the state. When
+// the token is set, the sync writes timesheets to QuickBooks Time
+// (visible to employees in the Workforce portal) INSTEAD of QBO time
+// tracking; QB Time exports approved time into QBO on its own.
+function QbTimeSection({ configured }: { configured: boolean }) {
+  return (
+    <div className="mt-2 pt-4 border-t border-[rgba(255,255,255,0.05)] space-y-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[#737373]" />
+          <div>
+            <div className="text-sm font-medium text-white">
+              QuickBooks Time — Workforce visibility
+            </div>
+            <p className="text-xs text-[#737373] mt-0.5">
+              With a QuickBooks Time API token, hours sync as timesheets employees can see in the
+              Workforce portal (instead of QuickBooks Online time tracking).
+            </p>
+          </div>
+        </div>
+        <ConfiguredPill configured={configured} />
+      </div>
+
+      {configured ? (
+        <p className="text-xs text-[#a3a3a3]">
+          Hours sync to QuickBooks Time as manual timesheets. Employees see them in the Workforce
+          portal; approved time exports to QuickBooks Online automatically. Unset{' '}
+          <code className="text-[#a3a3a3] bg-[rgba(255,255,255,0.05)] rounded px-1 py-0.5">
+            QBTIME_ACCESS_TOKEN
+          </code>{' '}
+          on the server to fall back to QuickBooks Online time tracking.
+        </p>
+      ) : (
+        <p className="text-xs text-[#737373]">
+          Not configured — hours currently sync to QuickBooks Online time tracking. To switch, set{' '}
+          <code className="text-[#a3a3a3] bg-[rgba(255,255,255,0.05)] rounded px-1 py-0.5">
+            QBTIME_ACCESS_TOKEN
+          </code>{' '}
+          on the server (token minted in QuickBooks Time under Feature Add-ons → API → “Add a new
+          application”). There's no per-user connect step.
+        </p>
+      )}
     </div>
   );
 }

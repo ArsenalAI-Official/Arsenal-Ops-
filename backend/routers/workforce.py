@@ -66,6 +66,7 @@ from services.workforce_qb_client import (
     fetch_company_info,
     resolve_service_item,
 )
+from services.workforce_qbtime_client import token_from_env as qbtime_token_from_env
 from services.workforce_sync import is_sync_in_progress, run_workforce_sync
 from services.workforce_sync_notify import send_sync_notification
 from time_utils import utcnow
@@ -195,6 +196,12 @@ class StatusResponse(BaseModel):
     connected: bool
     # Populated only when connected; see WorkforceIntegration.to_safe_dict().
     integration: dict | None = None
+    # Whether the QuickBooks Time token env var (`QBTIME_ACCESS_TOKEN`) is
+    # set on the server. Server-configured like the Google Calendar
+    # service account — no connect flow, the card just reports the state.
+    # When true, the sync writes QB Time timesheets instead of QBO
+    # TimeActivity (see services/workforce_sync).
+    qbtime_configured: bool = False
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────
@@ -212,9 +219,14 @@ def get_status(db: Session = Depends(get_db)) -> StatusResponse:
     never reveals encrypted tokens to the client.
     """
     integration = db.query(WorkforceIntegration).first()
+    qbtime_configured = qbtime_token_from_env() is not None
     if not integration:
-        return StatusResponse(connected=False)
-    return StatusResponse(connected=True, integration=integration.to_safe_dict())
+        return StatusResponse(connected=False, qbtime_configured=qbtime_configured)
+    return StatusResponse(
+        connected=True,
+        integration=integration.to_safe_dict(),
+        qbtime_configured=qbtime_configured,
+    )
 
 
 @router.post("/connect", response_model=ConnectResponse)

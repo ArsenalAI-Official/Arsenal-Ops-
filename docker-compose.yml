@@ -58,6 +58,10 @@ services:
       - INTUIT_OAUTH_BASE_URL=${INTUIT_OAUTH_BASE_URL}
       - INTUIT_TOKEN_URL=${INTUIT_TOKEN_URL}
       - INTUIT_REVOKE_URL=${INTUIT_REVOKE_URL}
+      # QuickBooks Time (Workforce visibility). When set, the hours sync
+      # writes QB Time timesheets instead of QBO TimeActivity.
+      - QBTIME_ACCESS_TOKEN=${QBTIME_ACCESS_TOKEN:-}
+      - QBTIME_API_BASE_URL=${QBTIME_API_BASE_URL:-}
       - PYTHONUNBUFFERED=1
     ports:
       - "8000:8000"

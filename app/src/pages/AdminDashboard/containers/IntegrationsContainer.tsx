@@ -104,6 +104,7 @@ export default function IntegrationsContainer() {
         onDisconnect={handleDisconnect}
         onSync={handleForceSync}
         onRefreshClients={() => refreshClientsMutation.mutate()}
+        qbtimeConfigured={status?.qbtime_configured ?? false}
         calendarLoading={calendarStatusQuery.isLoading}
         calendarStatus={calendarStatusQuery.data ?? null}
         isCalendarSyncing={calendarSyncMutation.isPending}

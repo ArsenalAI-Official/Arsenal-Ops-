@@ -62,6 +62,12 @@ class WorkforceIntegration(Base):
     service_item_id: Mapped[str | None] = mapped_column(String(64))
     service_item_name: Mapped[str | None] = mapped_column(String(255))
 
+    # NOTE: the QuickBooks Time credential deliberately does NOT live on
+    # this row. It's a server-configured env var (`QBTIME_ACCESS_TOKEN`,
+    # see services/workforce_qbtime_client.token_from_env) — the same
+    # model as the Google Calendar service account. Its presence is the
+    # sync's destination switch (QB Time timesheets vs QBO TimeActivity).
+
     # Audit — who connected, when.
     connected_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     connected_by_user_id: Mapped[int | None] = mapped_column(

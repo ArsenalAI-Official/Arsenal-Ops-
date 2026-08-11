@@ -4416,6 +4416,11 @@
               }
             ],
             "title": "Integration"
+          },
+          "qbtime_configured": {
+            "default": false,
+            "title": "Qbtime Configured",
+            "type": "boolean"
           }
         },
         "required": [

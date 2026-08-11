@@ -25,6 +25,7 @@ const baseProps = {
   onDisconnect: () => {},
   onSync: () => {},
   onRefreshClients: () => {},
+  qbtimeConfigured: false,
   calendarLoading: false,
   calendarStatus: null as CalendarStatusResponse | null,
   isCalendarSyncing: false,
@@ -79,5 +80,50 @@ describe('IntegrationsTab — Google Calendar card', () => {
 
     const btn = screen.getByRole('button', { name: /sync running/i });
     expect(btn).toBeDisabled();
+  });
+});
+
+const connectedIntegration = {
+  id: 1,
+  realm_id: '1234567890',
+  company_name: 'Arsenal AI',
+  service_item_id: '42',
+  service_item_name: 'Hours',
+  connected_at: '2026-07-01T12:00:00Z',
+  connected_by_user_id: 1,
+  last_sync_at: null,
+  last_sync_status: null,
+  last_sync_error: null,
+  last_synced_count: 0,
+  last_failed_count: 0,
+};
+
+describe('IntegrationsTab — QuickBooks Time section', () => {
+  it('is hidden until QuickBooks is connected', () => {
+    renderPlain(<IntegrationsTab {...baseProps} />);
+    expect(screen.queryByText(/QuickBooks Time — Workforce visibility/)).not.toBeInTheDocument();
+  });
+
+  it('not configured: shows the env-var hint and the QBO fallback note', () => {
+    renderPlain(<IntegrationsTab {...baseProps} connected integration={connectedIntegration} />);
+
+    expect(screen.getByText(/QuickBooks Time — Workforce visibility/)).toBeInTheDocument();
+    expect(screen.getByText('QBTIME_ACCESS_TOKEN')).toBeInTheDocument();
+    expect(screen.getByText(/hours currently sync to QuickBooks Online/i)).toBeInTheDocument();
+  });
+
+  it('configured: reports that hours sync to QuickBooks Time', () => {
+    renderPlain(
+      <IntegrationsTab
+        {...baseProps}
+        connected
+        integration={connectedIntegration}
+        qbtimeConfigured
+      />,
+    );
+
+    expect(
+      screen.getByText(/Hours sync to QuickBooks Time as manual timesheets/i),
+    ).toBeInTheDocument();
   });
 });

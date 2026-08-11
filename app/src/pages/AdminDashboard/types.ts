@@ -128,6 +128,10 @@ export interface WorkforceIntegrationSafe {
 export interface WorkforceStatus {
   connected: boolean;
   integration: WorkforceIntegrationSafe | null;
+  // Whether QBTIME_ACCESS_TOKEN is set on the server. Server-configured
+  // (like the Google Calendar service account) — when true, the sync
+  // writes QuickBooks Time timesheets instead of QBO time tracking.
+  qbtime_configured: boolean;
 }
 
 export interface WorkforceClient {

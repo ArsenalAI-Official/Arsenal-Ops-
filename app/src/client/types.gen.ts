@@ -2554,6 +2554,10 @@ export type StatusResponse = {
   integration?: {
     [key: string]: unknown;
   } | null;
+  /**
+   * Qbtime Configured
+   */
+  qbtime_configured?: boolean;
 };
 
 /**
